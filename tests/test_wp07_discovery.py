@@ -796,3 +796,207 @@ def test_summarize_wp07_discovery_refuses_stale_or_mismatched_confirmation_repor
     assert telem_summary["hardware_and_disk"]["total_wall_seconds"] == 60.0
     assert telem_summary["hardware_and_disk"]["peak_vram_mib"] == 6144.0
     assert "## Hardware Telemetry & Disk Hygiene" in telem_md.read_text(encoding="utf-8")
+
+
+def test_localize_target_family_filters_mlp_only_and_attn_only():
+    import torch
+    import torch.nn as nn
+    from llm_loop_fix.localize import localize_loop_culprits
+    from llm_loop_fix.probe import TrajectoryActivations
+
+    class _Block(nn.Module):
+        def __init__(self, d_model: int, d_mlp: int):
+            super().__init__()
+            self.self_attn = nn.Module()
+            self.self_attn.o_proj = nn.Linear(d_model, d_model, bias=False)
+            self.mlp = nn.Module()
+            self.mlp.down_proj = nn.Linear(d_mlp, d_model, bias=False)
+
+    class _MiniQwen(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.model = nn.Module()
+            self.model.layers = nn.ModuleList([_Block(4, 6), _Block(4, 6)])
+
+    model = _MiniQwen().eval()
+    with torch.no_grad():
+        for p in model.parameters():
+            p.zero_()
+        # Make layer 0 mlp.down_proj strongest (#1), layer 0 self_attn.o_proj second (#2),
+        # and layer 1 mlp.down_proj third (#3) — mirroring Round-1 L4 dilution.
+        model.model.layers[0].mlp.down_proj.weight[0, :] = 3.0
+        model.model.layers[0].self_attn.o_proj.weight[0, :] = 2.5
+        model.model.layers[1].mlp.down_proj.weight[0, :] = 1.5
+        model.model.layers[1].self_attn.o_proj.weight[0, :] = 0.5
+
+    u = torch.tensor([1.0, 0.0, 0.0, 0.0])
+    acts = TrajectoryActivations(
+        residual_loop_sum={0: u * 2.0, 1: u * 2.0},
+        residual_clean_sum={0: torch.zeros(4), 1: torch.zeros(4)},
+        residual_loop_count={0: 2, 1: 2},
+        residual_clean_count={0: 2, 1: 2},
+        module_input_loop_sum={
+            "model.layers.0.mlp.down_proj": torch.ones(6) * 2.0,
+            "model.layers.0.self_attn.o_proj": torch.ones(4) * 2.0,
+            "model.layers.1.mlp.down_proj": torch.ones(6) * 2.0,
+            "model.layers.1.self_attn.o_proj": torch.ones(4) * 2.0,
+        },
+        module_input_clean_sum={
+            "model.layers.0.mlp.down_proj": torch.zeros(6),
+            "model.layers.0.self_attn.o_proj": torch.zeros(4),
+            "model.layers.1.mlp.down_proj": torch.zeros(6),
+            "model.layers.1.self_attn.o_proj": torch.zeros(4),
+        },
+        module_input_loop_count={
+            "model.layers.0.mlp.down_proj": 2,
+            "model.layers.0.self_attn.o_proj": 2,
+            "model.layers.1.mlp.down_proj": 2,
+            "model.layers.1.self_attn.o_proj": 2,
+        },
+        module_input_clean_count={
+            "model.layers.0.mlp.down_proj": 2,
+            "model.layers.0.self_attn.o_proj": 2,
+            "model.layers.1.mlp.down_proj": 2,
+            "model.layers.1.self_attn.o_proj": 2,
+        },
+    )
+
+    rep_all = localize_loop_culprits(model, acts, top_columns_per_matrix=4, target_family="all")
+    assert [c.module_name for c in rep_all.ranked_culprits[:3]] == [
+        "model.layers.0.mlp.down_proj",
+        "model.layers.0.self_attn.o_proj",
+        "model.layers.1.mlp.down_proj",
+    ]
+    assert rep_all.to_summary_dict()["target_family"] == "all"
+
+    # mlp_only excludes self_attn.o_proj and promotes layer 1 mlp.down_proj to #2.
+    rep_mlp = localize_loop_culprits(model, acts, top_columns_per_matrix=4, target_family="mlp_only")
+    assert [c.module_name for c in rep_mlp.ranked_culprits] == [
+        "model.layers.0.mlp.down_proj",
+        "model.layers.1.mlp.down_proj",
+    ]
+    assert rep_mlp.to_summary_dict()["target_family"] == "mlp_only"
+
+    rep_attn = localize_loop_culprits(model, acts, top_columns_per_matrix=4, target_family="attn_only")
+    assert [c.module_name for c in rep_attn.ranked_culprits] == [
+        "model.layers.0.self_attn.o_proj",
+        "model.layers.1.self_attn.o_proj",
+    ]
+    assert rep_attn.to_summary_dict()["target_family"] == "attn_only"
+
+    with pytest.raises(ValueError, match="target_family"):
+        localize_loop_culprits(model, acts, target_family="bogus")  # type: ignore[arg-type]
+
+    # Model with only MLP projections abstains cleanly when attn_only is requested.
+    class _MlpOnlyBlock(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.mlp = nn.Module()
+            self.mlp.down_proj = nn.Linear(6, 4, bias=False)
+
+    class _MlpOnlyModel(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.model = nn.Module()
+            self.model.layers = nn.ModuleList([_MlpOnlyBlock()])
+
+    abstained = localize_loop_culprits(_MlpOnlyModel().eval(), acts, target_family="attn_only")
+    assert abstained.abstained is True
+    assert abstained.abstention_reason == "no_matching_target_family_modules"
+    assert abstained.target_family == "attn_only"
+
+
+def test_discovery_budget_contract_records_target_family_and_expanded_alphas(tmp_path: Path, monkeypatch, capsys):
+    train_sha = "1" * 64
+    diag_sha = "2" * 64
+    dev_sha = "3" * 64
+    conf_sha = "4" * 64
+    clean_sha = "5" * 64
+
+    splits_rec = tmp_path / "splits_receipt.json"
+    splits_rec.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "prepared_gsm8k_train_splits",
+            "disjoint_verified": True,
+            "source_rows_total": 7473,
+            "artifacts": {
+                "diagnostic": {"run_sha256": diag_sha, "item_count": 16, "sample_count": 32},
+                "development": {"run_sha256": dev_sha, "item_count": 16, "sample_count": 32},
+                "confirmation": {"run_sha256": conf_sha, "item_count": 32, "sample_count": 64},
+            },
+        }),
+        encoding="utf-8",
+    )
+    clean_rec = tmp_path / "clean_receipt.json"
+    clean_rec.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "prepared_clean_corpus",
+            "artifact": {"run_sha256": clean_sha, "item_count": 32, "sample_count": 32},
+        }),
+        encoding="utf-8",
+    )
+    export_rec = tmp_path / "export_receipt.json"
+    export_rec.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "mit_gsm8k_export_receipt",
+            "split": "train",
+            "license_id": "MIT",
+            "row_count": 7473,
+            "output_jsonl_sha256": train_sha,
+        }),
+        encoding="utf-8",
+    )
+    out_json = tmp_path / "budget_r2.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-loop-fix",
+            "write-discovery-budget",
+            "--train-splits-receipt",
+            str(splits_rec),
+            "--clean-corpus-receipt",
+            str(clean_rec),
+            "--export-receipt",
+            str(export_rec),
+            "--output-json",
+            str(out_json),
+            "--runtime-label",
+            "native:strict-bf16:vllm:0.34.0",
+            "--alphas",
+            "1.0,2.0,4.0",
+            "--target-family",
+            "mlp_only",
+        ],
+    )
+    cli.main()
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["target_family"] == "mlp_only"
+    assert payload["alphas"] == [1.0, 2.0, 4.0]
+    assert payload["confirmation_item_count"] == 32
+    assert payload["repair_acceptance_validated"] is False
+
+    # Confirm summarize_wp07_discovery propagates target_family.
+    trial_path = tmp_path / "trial.json"
+    trial_path.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "trial_candidate_grid_receipt",
+            "repair_acceptance_validated": False,
+            "outcome": "abstained",
+            "abstention_reason": "no_literal_repetition",
+            "target_family": "mlp_only",
+            "candidates": [],
+        }),
+        encoding="utf-8",
+    )
+    summary = summarize_wp07_discovery(
+        budget_contract_path=out_json,
+        trial_receipt_path=trial_path,
+        output_json_path=tmp_path / "summary.json",
+    )
+    assert summary["target_family"] == "mlp_only"
+    assert summary["validated_export_enabled"] is False

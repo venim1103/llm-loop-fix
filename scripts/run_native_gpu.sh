@@ -25,6 +25,8 @@ SEED=${SEED:-0}
 ALPHAS=${ALPHAS:-0.5,1.0,2.0}
 TOP_K_MATRICES=${TOP_K_MATRICES:-2}
 TOP_K_COLUMNS=${TOP_K_COLUMNS:-64}
+TARGET_FAMILY=${TARGET_FAMILY:-all}
+EXCLUDE_RUN_MANIFESTS=${EXCLUDE_RUN_MANIFESTS:-}
 INCLUDE_CONTROLS=${INCLUDE_CONTROLS:-1}
 CONTROL_SEED=${CONTROL_SEED:-0}
 CLEANUP_POLICY=${CLEANUP_POLICY:-prune_controls_immediately}
@@ -56,6 +58,8 @@ Environment variables:
   ITEM_COUNT                Pilot item count (default: 16)
   DIAG_COUNT / DEV_COUNT / CONF_COUNT  Discovery train-split sizes (default: 16/16/16)
   SAMPLES_PER_ITEM          Samples per problem (default: 2)
+  TARGET_FAMILY             Residual-writer family filter: all (default) | mlp_only | attn_only
+  EXCLUDE_RUN_MANIFESTS     Optional comma-separated prior run.json paths to exclude from fresh splits
   CLEANUP_POLICY            prune_controls_immediately (default) | prune_after_select | keep_all
   GPU_MEM_UTIL              vLLM gpu_memory_utilization (default: 0.80)
   ENFORCE_EAGER             1 (default) to avoid CUDA graph OOM on 12-16 GB GPUs
@@ -71,6 +75,14 @@ case "$MODE" in
     strict-bf16|t4-exploratory|cpu-wiring) ;;
     *)
         printf 'ERROR: MODE must be strict-bf16, t4-exploratory, or cpu-wiring (got %s)\n' "$MODE" >&2
+        exit 2
+        ;;
+esac
+
+case "$TARGET_FAMILY" in
+    all|mlp_only|attn_only) ;;
+    *)
+        printf 'ERROR: TARGET_FAMILY must be all, mlp_only, or attn_only (got %s)\n' "$TARGET_FAMILY" >&2
         exit 2
         ;;
 esac
@@ -768,6 +780,20 @@ stage_discovery() {
         --max-model-len "$EFFECTIVE_MAX_LEN"
         --git-commit "$git_commit"
     )
+    if [[ -n "$EXCLUDE_RUN_MANIFESTS" ]]; then
+        local _old_ifs=$IFS
+        local -a _excl_paths=()
+        local _excl_item
+        IFS=',' read -r -a _excl_paths <<< "$EXCLUDE_RUN_MANIFESTS"
+        IFS=$_old_ifs
+        for _excl_item in "${_excl_paths[@]}"; do
+            _excl_item=${_excl_item#"${_excl_item%%[![:space:]]*}"}
+            _excl_item=${_excl_item%"${_excl_item##*[![:space:]]}"}
+            if [[ -n "$_excl_item" ]]; then
+                prep_args+=(--exclude-run-manifest "$_excl_item")
+            fi
+        done
+    fi
     local clean_args=(
         prepare-clean-corpus
         --builtin-mit-corpus
@@ -806,6 +832,7 @@ stage_discovery() {
         --alphas "$ALPHAS"
         --top-k-matrices "$TOP_K_MATRICES"
         --top-k-columns "$TOP_K_COLUMNS"
+        --target-family "$TARGET_FAMILY"
         --control-seed "$CONTROL_SEED"
         --cleanup-policy "$CLEANUP_POLICY"
         --gpu-target "$MODE"
@@ -843,6 +870,7 @@ stage_discovery() {
         --alphas "$ALPHAS"
         --top-k-matrices "$TOP_K_MATRICES"
         --top-k-columns "$TOP_K_COLUMNS"
+        --target-family "$TARGET_FAMILY"
         --control-seed "$CONTROL_SEED"
         --envelope profile
         --device "$EFFECTIVE_DEVICE"
@@ -852,7 +880,8 @@ stage_discovery() {
         loc_args+=(--no-norm-matched-controls)
     fi
     if [[ ! -s "$trial_rec" ]]; then
-        printf '[Native] localize-candidates device=%s -> %s\n' "$EFFECTIVE_DEVICE" "$trial_dir"
+        printf '[Native] localize-candidates device=%s target_family=%s alphas=%s -> %s\n' \
+            "$EFFECTIVE_DEVICE" "$TARGET_FAMILY" "$ALPHAS" "$trial_dir"
         HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${loc_args[@]}" >/dev/null
         stage_mirror
     fi
@@ -1121,7 +1150,7 @@ PY
     local f
     while IFS= read -r f; do
         [[ -n "$f" ]] && sum_args+=(--telemetry "$f")
-    done < <(find "$RUN_DIR" -maxdepth 2 -type f -name '*.telemetry.json' 2>/dev/null | sort)
+    done < <(find "$diag_dir" "$dev_dir" "$conf_dir" "$conf_clean_dir" -maxdepth 1 -type f -name '*.telemetry.json' 2>/dev/null | sort)
     while IFS= read -r f; do
         [[ -n "$f" ]] && sum_args+=(--pruned-receipt "$f")
     done < <(find "$trial_dir/trials" -maxdepth 2 -type f -name 'pruned_receipt.json' 2>/dev/null | sort)

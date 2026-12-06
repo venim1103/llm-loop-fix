@@ -14,6 +14,36 @@ if TYPE_CHECKING:
     from .patch import PatchProposal
 
 
+TARGET_FAMILIES: tuple[str, ...] = ("all", "mlp_only", "attn_only")
+TargetFamily = Literal["all", "mlp_only", "attn_only"]
+
+
+def _module_matches_target_family(module_name: str, target_family: str) -> bool:
+    """Return True iff `module_name` belongs to the requested residual-writer family."""
+    if type(target_family) is not str or target_family not in TARGET_FAMILIES:
+        raise ValueError(f"target_family must be one of {TARGET_FAMILIES}")
+    if target_family == "all":
+        return True
+    parts = [part.lower() for part in module_name.split(".") if part]
+    if not parts:
+        return False
+    leaf = parts[-1]
+    parents = parts[:-1]
+    is_attn_parent = any("attn" in p or "attention" in p for p in parents)
+    is_mlp_parent = any(
+        token in p for p in parents for token in ("mlp", "ffn", "feed_forward")
+    )
+    if target_family == "mlp_only":
+        if leaf == "down_proj":
+            return True
+        return leaf == "c_proj" and is_mlp_parent and not is_attn_parent
+    if target_family == "attn_only":
+        if leaf in ("o_proj", "out_proj"):
+            return True
+        return leaf == "c_proj" and is_attn_parent
+    return False
+
+
 @dataclass
 class CulpritMatrix:
     """Attribution score and top offending neuron columns for a single Linear projection."""
@@ -40,11 +70,13 @@ class LocalizationReport:
     estimator: str = "signed_writer"
     abstained: bool = False
     abstention_reason: Optional[str] = None
+    target_family: str = "all"
 
     def to_summary_dict(self, top_k: int = 5) -> dict:
         """Serialize a lightweight diagnostic summary suitable for JSON or LLM inspection."""
         summary: dict = {
             "estimator": self.estimator,
+            "target_family": self.target_family,
             "abstained": self.abstained,
             "layer_separation_norms": {
                 str(k): round(v, 4) for k, v in self.layer_separation_norms.items()
@@ -133,6 +165,7 @@ def localize_loop_culprits(
     estimator: Literal["signed_writer", "static_alignment_control"] = "signed_writer",
     min_direction_norm: float = 1e-8,
     min_positive_columns: int = 1,
+    target_family: TargetFamily = "all",
 ) -> LocalizationReport:
     """Compute per-layer repetition unit vectors `u` and rank output matrices by signed loop contribution."""
     if type(top_columns_per_matrix) is not int or top_columns_per_matrix < 1:
@@ -143,6 +176,8 @@ def localize_loop_culprits(
         raise ValueError("min_direction_norm must be finite and nonnegative")
     if type(min_positive_columns) is not int or min_positive_columns < 1:
         raise ValueError("min_positive_columns must be a positive integer")
+    if type(target_family) is not str or target_family not in TARGET_FAMILIES:
+        raise ValueError(f"target_family must be one of {TARGET_FAMILIES}")
 
     norm_threshold = max(1e-8, float(min_direction_norm))
     layer_directions: Dict[int, torch.Tensor] = {}
@@ -179,9 +214,24 @@ def localize_loop_culprits(
             estimator=estimator,
             abstained=True,
             abstention_reason="negligible_direction_norm",
+            target_family=target_family,
         )
 
-    proj_modules = find_output_projections(model)
+    proj_modules = {
+        name: entry
+        for name, entry in find_output_projections(model).items()
+        if _module_matches_target_family(name, target_family)
+    }
+    if not proj_modules:
+        return LocalizationReport(
+            layer_directions=layer_directions,
+            layer_separation_norms=layer_norms,
+            ranked_culprits=[],
+            estimator=estimator,
+            abstained=True,
+            abstention_reason="no_matching_target_family_modules",
+            target_family=target_family,
+        )
     culprits: List[CulpritMatrix] = []
 
     for name, (layer_idx, mod) in proj_modules.items():
@@ -262,6 +312,7 @@ def localize_loop_culprits(
             estimator=estimator,
             abstained=True,
             abstention_reason="no_positive_writer_columns",
+            target_family=target_family,
         )
 
     culprits.sort(key=lambda c: c.combined_score, reverse=True)
@@ -272,6 +323,7 @@ def localize_loop_culprits(
         estimator=estimator,
         abstained=False,
         abstention_reason=None,
+        target_family=target_family,
     )
 
 

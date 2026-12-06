@@ -291,3 +291,134 @@ def test_gsm8k_jsonl_preserves_unicode_line_separators_roundtrip(tmp_path):
     )
     assert splits.disjoint_verified is True
     assert splits.source_rows_total == 9
+
+
+def test_prepare_gsm8k_train_splits_excludes_prior_holdout_manifests_and_ids(tmp_path, monkeypatch, capsys):
+    import llm_loop_fix.prepare as prep_mod
+
+    monkeypatch.setattr(prep_mod, "_build_local_tokenizer_renderer", lambda *_a, **_kw: _fake_renderer)
+    src = tmp_path / "gsm8k_train.jsonl"
+    _write_gsm8k_rows(src, [(f"Train problem {i}: compute {i} * 3 + 1", f"Work.\n#### {i * 3 + 1}") for i in range(40)])
+
+    def _item_ids(manifest_path) -> set[str]:
+        ident = EvaluationRunIdentity.from_json(manifest_path.read_text(encoding="utf-8"))
+        return {it.item_id for it in ident.dataset.items}
+
+    r1_dir = tmp_path / "round1"
+    r1 = prepare_gsm8k_train_splits(
+        src,
+        r1_dir,
+        diagnostic_count=4,
+        development_count=4,
+        confirmation_count=4,
+        seed=0,
+        render_prompt_fn=_fake_renderer,
+    )
+    r1_diag_ids = _item_ids(r1_dir / "diagnostic" / "run.json")
+    r1_dev_ids = _item_ids(r1_dir / "development" / "run.json")
+    r1_conf_ids = _item_ids(r1_dir / "confirmation" / "run.json")
+
+    # Round 2 excludes Round 1's spent confirmation manifest via CLI:
+    # diag/dev stay apples-to-apples identical with seed=0, while confirmation draws 8 brand-new unseen items.
+    r2_dir = tmp_path / "round2"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-loop-fix",
+            "prepare-gsm8k",
+            "--mode",
+            "train-splits",
+            "--input-jsonl",
+            str(src),
+            "--output-dir",
+            str(r2_dir),
+            "--tokenizer",
+            "/tmp/fake-tok",
+            "--diagnostic-count",
+            "4",
+            "--development-count",
+            "4",
+            "--confirmation-count",
+            "8",
+            "--seed",
+            "0",
+            "--exclude-run-manifest",
+            str(r1_dir / "confirmation" / "run.json"),
+        ],
+    )
+    cli_main()
+    r2 = json.loads(capsys.readouterr().out)
+    assert r2["disjoint_verified"] is True
+    assert r2["excluded_item_count"] == 4
+    assert r2["excluded_manifest_sha256s"] == [r1.artifacts["confirmation"].run_sha256]
+    assert r2["unique_rows_available"] == 36
+
+    r2_diag_ids = _item_ids(r2_dir / "diagnostic" / "run.json")
+    r2_dev_ids = _item_ids(r2_dir / "development" / "run.json")
+    r2_conf_ids = _item_ids(r2_dir / "confirmation" / "run.json")
+    assert r2_diag_ids == r1_diag_ids
+    assert r2_dev_ids == r1_dev_ids
+    assert len(r2_conf_ids) == 8
+    assert r2_conf_ids.isdisjoint(r1_conf_ids)
+    assert r2_diag_ids.isdisjoint(r1_conf_ids)
+    assert r2_dev_ids.isdisjoint(r1_conf_ids)
+    assert r2_conf_ids.isdisjoint(r2_diag_ids | r2_dev_ids)
+
+    # Explicit excluded_item_ids also removes targeted items cleanly.
+    drop_id = next(iter(r2_conf_ids))
+    r3 = prepare_gsm8k_train_splits(
+        src,
+        tmp_path / "round3",
+        diagnostic_count=4,
+        development_count=4,
+        confirmation_count=8,
+        seed=0,
+        render_prompt_fn=_fake_renderer,
+        excluded_run_manifests=(r1_dir / "confirmation" / "run.json",),
+        excluded_item_ids=(drop_id,),
+    )
+    assert r3.excluded_item_count == 5
+    r3_all_ids = set()
+    for role in ("diagnostic", "development", "confirmation"):
+        r3_all_ids |= _item_ids(tmp_path / "round3" / role / "run.json")
+    assert drop_id not in r3_all_ids
+    assert r3_all_ids.isdisjoint(r1_conf_ids)
+
+    # Fail closed if exclusion leaves fewer rows than requested.
+    with pytest.raises(ValueError, match="exceeds unique available train rows"):
+        prepare_gsm8k_train_splits(
+            src,
+            tmp_path / "too_small",
+            diagnostic_count=10,
+            development_count=10,
+            confirmation_count=17,
+            seed=0,
+            render_prompt_fn=_fake_renderer,
+            excluded_run_manifests=(r1_dir / "confirmation" / "run.json",),
+        )
+
+    # Fail closed when exclusion flags are passed in pilot mode via CLI.
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-loop-fix",
+            "prepare-gsm8k",
+            "--mode",
+            "pilot",
+            "--input-jsonl",
+            str(src),
+            "--output-dir",
+            str(tmp_path / "bad_pilot"),
+            "--tokenizer",
+            "/tmp/fake-tok",
+            "--item-count",
+            "4",
+            "--exclude-run-manifest",
+            str(r1_dir / "confirmation" / "run.json"),
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        cli_main()
+    assert exc.value.code == 2

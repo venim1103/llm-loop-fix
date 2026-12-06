@@ -30,6 +30,8 @@ SEED=${SEED:-0}
 ALPHAS=${ALPHAS:-0.5,1.0,2.0}
 TOP_K_MATRICES=${TOP_K_MATRICES:-2}
 TOP_K_COLUMNS=${TOP_K_COLUMNS:-64}
+TARGET_FAMILY=${TARGET_FAMILY:-all}
+EXCLUDE_RUN_MANIFESTS=${EXCLUDE_RUN_MANIFESTS:-}
 CONTROL_SEED=${CONTROL_SEED:-0}
 INCLUDE_CONTROLS=${INCLUDE_CONTROLS:-1}
 CLEANUP_POLICY=${CLEANUP_POLICY:-prune_controls_immediately}
@@ -45,6 +47,14 @@ MEASURE_PPL=${MEASURE_PPL:-1}
 LOCALIZE_DEVICE=${LOCALIZE_DEVICE:-cuda}
 WHITESPACE_TOKEN_IDS=${WHITESPACE_TOKEN_IDS:-}
 TAIL_MIN_RUN_TOKENS=${TAIL_MIN_RUN_TOKENS:-16}
+
+case "$TARGET_FAMILY" in
+    all|mlp_only|attn_only) ;;
+    *)
+        printf 'ERROR: TARGET_FAMILY must be all, mlp_only, or attn_only (got %s)\n' "$TARGET_FAMILY" >&2
+        exit 2
+        ;;
+esac
 
 DATA_DIR="$RUN_DIR/data"
 GSM8K_TRAIN_JSONL="$DATA_DIR/gsm8k_train.jsonl"
@@ -86,6 +96,8 @@ Environment variables:
   ALPHAS                    Comma-separated positive alphas in (0, 6] (default: 0.5,1.0,2.0)
   TOP_K_MATRICES            Culprit matrices to edit (default: 2)
   TOP_K_COLUMNS             Positive columns per matrix (default: 64)
+  TARGET_FAMILY             Residual-writer family filter: all (default) | mlp_only | attn_only
+  EXCLUDE_RUN_MANIFESTS     Optional comma-separated prior run.json paths to exclude from fresh splits
   INCLUDE_CONTROLS          1 to include norm-matched controls (default: 1), 0 to skip
   CLEANUP_POLICY            prune_controls_immediately (default), prune_after_select, or keep_all
   GPU_MEM_UTIL              vLLM VRAM cap for 12 GB RTX A3000 (default: 0.80)
@@ -534,18 +546,35 @@ stage_prepare() {
 
     printf '[WP07 Stage 0] Freezing disjoint train splits (diag=%s dev=%s conf=%s, samples=%s)\n' \
         "$DIAG_COUNT" "$DEV_COUNT" "$CONF_COUNT" "$SAMPLES_PER_ITEM"
-    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cpu_cli prepare-gsm8k \
-        --mode train-splits \
-        --input-jsonl "$GSM8K_TRAIN_JSONL" \
-        --output-dir "$SPLITS_DIR" \
-        --tokenizer "$BASE_MODEL_DIR" \
-        --diagnostic-count "$DIAG_COUNT" \
-        --development-count "$DEV_COUNT" \
-        --confirmation-count "$CONF_COUNT" \
-        --samples-per-item "$SAMPLES_PER_ITEM" \
-        --seed "$SEED" \
-        --backend-version "$BACKEND_VERSION" \
+    local prep_args=(
+        prepare-gsm8k
+        --mode train-splits
+        --input-jsonl "$GSM8K_TRAIN_JSONL"
+        --output-dir "$SPLITS_DIR"
+        --tokenizer "$BASE_MODEL_DIR"
+        --diagnostic-count "$DIAG_COUNT"
+        --development-count "$DEV_COUNT"
+        --confirmation-count "$CONF_COUNT"
+        --samples-per-item "$SAMPLES_PER_ITEM"
+        --seed "$SEED"
+        --backend-version "$BACKEND_VERSION"
         --git-commit "$git_commit"
+    )
+    if [[ -n "$EXCLUDE_RUN_MANIFESTS" ]]; then
+        local _old_ifs=$IFS
+        local -a _excl_paths=()
+        local _excl_item
+        IFS=',' read -r -a _excl_paths <<< "$EXCLUDE_RUN_MANIFESTS"
+        IFS=$_old_ifs
+        for _excl_item in "${_excl_paths[@]}"; do
+            _excl_item=${_excl_item#"${_excl_item%%[![:space:]]*}"}
+            _excl_item=${_excl_item%"${_excl_item##*[![:space:]]}"}
+            if [[ -n "$_excl_item" ]]; then
+                prep_args+=(--exclude-run-manifest "$_excl_item")
+            fi
+        done
+    fi
+    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cpu_cli "${prep_args[@]}"
 
     printf '[WP07 Stage 0] Freezing built-in 32-item MIT clean preservation corpus (quarantined)\n'
     HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cpu_cli prepare-clean-corpus \
@@ -567,6 +596,7 @@ stage_prepare() {
         --alphas "$ALPHAS"
         --top-k-matrices "$TOP_K_MATRICES"
         --top-k-columns "$TOP_K_COLUMNS"
+        --target-family "$TARGET_FAMILY"
         --control-seed "$CONTROL_SEED"
         --devcontainer-json "$profile"
         --gpu-memory-utilization "$GPU_MEM_UTIL"
@@ -630,6 +660,7 @@ stage_localize() {
         --alphas "$ALPHAS"
         --top-k-matrices "$TOP_K_MATRICES"
         --top-k-columns "$TOP_K_COLUMNS"
+        --target-family "$TARGET_FAMILY"
         --control-seed "$CONTROL_SEED"
         --envelope profile
         --device "$LOCALIZE_DEVICE"
@@ -638,7 +669,8 @@ stage_localize() {
     if [[ "$INCLUDE_CONTROLS" != "1" ]]; then
         loc_args+=(--no-norm-matched-controls)
     fi
-    printf '[WP07 Stage 1b] Running NGC localize-candidates -> %s\n' "$TRIAL_GRID_DIR"
+    printf '[WP07 Stage 1b] Running NGC localize-candidates (target_family=%s alphas=%s) -> %s\n' \
+        "$TARGET_FAMILY" "$ALPHAS" "$TRIAL_GRID_DIR"
     run_in_ngc "$BASE_MODEL_DIR" "${loc_args[@]}"
 
     local outcome

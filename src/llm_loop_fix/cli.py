@@ -32,6 +32,7 @@ from .records import (
 )
 from .discovery import (
     CLEANUP_POLICIES,
+    DISCOVERY_TARGET_FAMILIES,
     assemble_development_candidates,
     compare_causal_controls,
     prune_trial_checkpoint,
@@ -293,6 +294,18 @@ def main() -> None:
     )
     prep.add_argument("--quarantined-prompt-sha256", action="append", default=[])
     prep.add_argument("--quarantined-normalized-prompt-sha256", action="append", default=[])
+    prep.add_argument(
+        "--exclude-run-manifest",
+        action="append",
+        default=[],
+        help="Prior run.json manifest whose items must be excluded when building fresh train splits (repeatable)",
+    )
+    prep.add_argument(
+        "--exclude-item-id",
+        action="append",
+        default=[],
+        help="Explicit item_id to exclude when building fresh train splits (repeatable)",
+    )
 
     exp_gsm = subparsers.add_parser(
         "export-gsm8k",
@@ -434,6 +447,12 @@ def main() -> None:
     loc_cand.add_argument("--top-k-matrices", type=int, default=2)
     loc_cand.add_argument("--top-k-columns", type=int, default=64)
     loc_cand.add_argument("--min-positive-columns", type=int)
+    loc_cand.add_argument(
+        "--target-family",
+        choices=DISCOVERY_TARGET_FAMILIES,
+        default="all",
+        help="Residual-writer matrix family filter (all, mlp_only, or attn_only; default: all)",
+    )
     loc_cand.add_argument("--no-norm-matched-controls", action="store_true")
     loc_cand.add_argument("--control-seed", type=int, default=0)
     loc_cand.add_argument("--position-convention", choices=("observed_token", "predictive_next_token"), default="observed_token")
@@ -520,6 +539,12 @@ def main() -> None:
     disc_budget.add_argument("--alphas", default="0.5,1.0,2.0")
     disc_budget.add_argument("--top-k-matrices", type=int, default=2)
     disc_budget.add_argument("--top-k-columns", type=int, default=64)
+    disc_budget.add_argument(
+        "--target-family",
+        choices=DISCOVERY_TARGET_FAMILIES,
+        default="all",
+        help="Residual-writer matrix family filter (all, mlp_only, or attn_only; default: all)",
+    )
     disc_budget.add_argument("--no-norm-matched-controls", action="store_true")
     disc_budget.add_argument("--control-seed", type=int, default=0)
     disc_budget.add_argument("--ngc-image")
@@ -752,6 +777,8 @@ def main() -> None:
                 quarantined_normalized_prompt_sha256=tuple(args.quarantined_normalized_prompt_sha256),
             )
             if args.mode == "pilot":
+                if args.exclude_run_manifest or args.exclude_item_id:
+                    raise ValueError("--exclude-run-manifest and --exclude-item-id are only supported with --mode train-splits")
                 receipt = prepare_gsm8k_pilot(
                     args.input_jsonl,
                     args.output_dir,
@@ -766,6 +793,8 @@ def main() -> None:
                     diagnostic_count=args.diagnostic_count,
                     development_count=args.development_count,
                     confirmation_count=args.confirmation_count,
+                    excluded_run_manifests=tuple(args.exclude_run_manifest),
+                    excluded_item_ids=tuple(args.exclude_item_id),
                     **common_kwargs,
                 )
             print(json.dumps(receipt.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False))
@@ -1025,6 +1054,7 @@ def main() -> None:
                 top_k_matrices=args.top_k_matrices,
                 top_k_columns=args.top_k_columns,
                 min_positive_columns=args.min_positive_columns,
+                target_family=args.target_family,
                 include_norm_matched_controls=not args.no_norm_matched_controls,
                 control_seed=args.control_seed,
                 position_convention=args.position_convention,
@@ -1212,6 +1242,7 @@ def main() -> None:
                 alphas=alphas,
                 top_k_matrices=args.top_k_matrices,
                 top_k_columns=args.top_k_columns,
+                target_family=args.target_family,
                 include_norm_matched_controls=not args.no_norm_matched_controls,
                 control_seed=args.control_seed,
                 ngc_image=args.ngc_image,

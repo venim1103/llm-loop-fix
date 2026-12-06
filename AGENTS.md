@@ -272,13 +272,16 @@ force-push. A blocked push does not invalidate local work or authorize expansion
       regressions: all `3` confirmation and `2` clean regressions were stochastic
       32K cap-hits, and unmodified base itself hit 32K caps on `29/32` (`90.6%`)
       clean items under `enable_thinking=True`.
-- **Active decision point (before any round-2 GPU budget):** keep
-  `export_validated_checkpoint` and CLI `run` disabled; decide whether to build
-  round-2 upgrades (`--target-family mlp_only` filter in `localize.py`/`cli.py`,
-  higher `alpha` grid, and a **fresh** disjoint `CONF_COUNT=32` confirmation
-  holdout without recycling round-1 confirmation items or relaxing frozen
-  thresholds). The [advisory pilot][harness-pilot] remains fixture-tested only;
-  instruction-level controls still apply.
+- **Active state (before any round-2 GPU budget):** keep
+  `export_validated_checkpoint` and CLI `run` disabled. Round-2 offline
+  upgrades are implemented and verified (`1,561` CPU pytest + Ruff + ShellCheck):
+  `--target-family {all,mlp_only,attn_only}` in `localize.py`/`verify.py`/`discovery.py`/`cli.py`,
+  `--exclude-run-manifest` / `--exclude-item-id` holdout non-recycling in
+  `prepare.py`/`cli.py`, and `TARGET_FAMILY` / `EXCLUDE_RUN_MANIFESTS` wiring
+  in both GPU runners and `notebooks/colab_l4_a100_runner.ipynb` (ready for a
+  prospectively budgeted Round-2 run on a **fresh** disjoint `CONF_COUNT=32`
+  holdout without relaxing frozen thresholds). The [advisory pilot][harness-pilot]
+  remains fixture-tested only; instruction-level controls still apply.
 - **Decoupled external blockers:** MATH-500 (**WP02b**) and IFEval (**WP02c**)
   remain blocked on third-party dataset/NLP resource rights and do not block
   MIT GSM8K math discovery. Full 1,319-item WP02a reproduction remains optional.

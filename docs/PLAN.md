@@ -426,23 +426,25 @@ beat orthogonal random-direction by **`+34.375 pp`** and random-column by
 clean PPL `0.9917×`). On held-out confirmation + clean preservation, the frozen
 WP07 gate returned principled **`no_patch`** (`repair_acceptance_validated: false`).
 
-The active engineering decision before budgeting any round-2 GPU run is whether
-to implement the bounded forensic-driven round-2 upgrades on a **fresh**
-disjoint GSM8K train confirmation split (never recycling round-1 confirmation
-items or relaxing frozen acceptance thresholds without explicit user direction):
-1. **Target-family filter (`--target-family {all,mlp_only}` in `localize.py` / `cli.py`):**
-   prevent `self_attn.o_proj` from displacing `layers.19.mlp.down_proj` (which
-   ranked #3 with single-column peak `0.0896` — `4.6×` higher than any edited
-   column in #1/#2 — and matches one of the two published `p50c` matrices).
-2. **Higher `alpha` sweep (`[1.0, 2.0, 4.0]` or `[2.0, 3.0, 4.0]`):** round 1
-   hit the top grid boundary (`alpha=2.0`) while accuracy climbed monotonically
-   and clean PPL improved (`0.9917×`), leaving `59.4%` dev / `62.5%` confirm
-   cap-hits (vs. `6.25%` on `wp01_replay`).
-3. **Larger fresh confirmation split (`CONF_COUNT=32`, disjoint from round-1
-   16-item holdout)** to tighten the Studentized-t CI and sign-flip permutation
-   power, alongside revisiting clean-corpus evaluation protocol given the
-   finding that unmodified base hit 32K caps on `29/32` (`90.6%`) of non-math
-   clean items under `enable_thinking=True`.
+The forensic-driven Round-2 offline engineering upgrades are now implemented
+and ready for a prospectively budgeted Round-2 GPU run on a **fresh** disjoint
+GSM8K train confirmation split (never recycling round-1 confirmation items or
+relaxing frozen acceptance thresholds without explicit user direction):
+1. **Target-family filter (`--target-family {all,mlp_only,attn_only}` in
+   `localize.py`, `verify.py`, `discovery.py`, `cli.py`):** prevents
+   `self_attn.o_proj` from displacing `layers.19.mlp.down_proj` (which ranked #3
+   with single-column peak `0.0896` — `4.6×` higher than any edited column in
+   #1/#2 — and matches one of the two published `p50c` matrices), recorded in
+   `LocalizationReport`, `trial_candidates_receipt.json`, `DiscoveryBudgetContract`,
+   and `wp07_discovery_summary.json`.
+2. **Holdout non-recycling quarantine (`--exclude-run-manifest` /
+   `--exclude-item-id` in `prepare.py`, `cli.py`, runners, and Colab notebook):**
+   excludes spent round-1 confirmation items before slicing while keeping
+   `seed=0` diagnostic/development splits apples-to-apples comparable and drawing
+   a fresh disjoint `CONF_COUNT=32` confirmation holdout.
+3. **Expanded `alpha` sweep (`ALPHAS="1.0,2.0,4.0"` within `(0, 6]`) & scoped
+   discovery telemetry:** removes the `alpha=2.0` ceiling hit in Round 1 and
+   scopes `run_native_gpu.sh` discovery telemetry collection away from `pilot/`.
 
 #### 2026-12-06 WP02a Strict-BF16 Pilot Receipt (`locally_reproduced`, `source_reproduction_pilot_only`)
 - **Experiment / Run / Budget / Evidence:** `wp02a-gsm8k-pilot-16x2` | `run_sha256=0ddc2c678dfe738f9ecf68467e5d7033477b5c39fa4542c32090d25a62cd16ca` | `budget_contract_sha256=8cce384c16b752698841bd073c4964ef50403e4a19bcec7a375fe0ec76b86827` | [wp02a-wp07-live-l4-evidence-20261206.json](wp02a-wp07-live-l4-evidence-20261206.json)
@@ -478,7 +480,7 @@ items or relaxing frozen acceptance thresholds without explicit user direction):
 | **P0-3** | **WP02a bounded MIT GSM8K pilot (R03)** — *locally reproduced (2026-12-06)* | Prospectively budgeted 16×2 strict-BF16 pilot (`run_sha256=0ddc2c67...`) completed (`base` on L4, `wp01_replay` on A100-40GB; `+40.6 pp` accuracy, `13` rescued / `0` regressed, cap hits `84.4% -> 6.25%`); `repair_acceptance_validated: false`. | Done (pilot gate met; full 1,319-item run remains optional/separately budgeted). |
 | **P1-1** | **WP02a full GSM8K reproduction** *(optional follow-up)* | Full 1,319-item (`2,638` samples/arm) comparison under frozen `source_reproduction` (~10.6 h candidate on A100-40GB or ~22 h base at `CHUNK_SIZE=16` on L4) if separately budgeted. | Complete paired GSM8K reproduction report with discrepancies vs. `source_reported` metrics and exact uncertainty. |
 | **P1-2** | **Unify legacy & recorded pipelines (R04)** — *live L4 verified* | `probe.py` (`use_cache=False`, `logits_to_keep=1` verified OOM-free on 32K traces), `localize.py`, `verify.py`, and `manifest.py` verified offline and end-to-end on live L4. | Done. |
-| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *round 1 complete (`targeted_outperforms_controls`, `confirmation_no_patch`)* | Live L4 round 1 passed WP06 causal specificity (`+34.4 pp` over random-direction, `+25.0 pp` over random-column at `alpha=2.0`) and dev selection (`+31.25 pp`, `+10/-0`), then returned principled `no_patch` on held-out confirmation (`+21.9 pp`, `+10/-3`, `p=0.0618`) and clean preservation (`+21.9 pp`, `+9/-2`, PPL `0.9917×`) due to `self_attn.o_proj` dilution, `alpha=2.0` ceiling, and stochastic 32K cap-hits. | **Next decision point:** add `--target-family mlp_only` filter in `localize.py`/`cli.py` + prospectively budget round-2 discovery with expanded alpha grid and a **fresh** disjoint confirmation split (`CONF_COUNT=32`), keeping frozen thresholds unchanged unless explicitly redirected. |
+| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *round 1 complete (`targeted_outperforms_controls`, `confirmation_no_patch`); round-2 code ready* | Live L4 round 1 passed WP06 causal specificity (`+34.4 pp` over random-direction, `+25.0 pp` over random-column at `alpha=2.0`) and dev selection (`+31.25 pp`, `+10/-0`), then returned principled `no_patch` on held-out confirmation (`+21.9 pp`, `+10/-3`, `p=0.0618`) and clean preservation (`+21.9 pp`, `+9/-2`, PPL `0.9917×`). Round-2 offline upgrades (`--target-family mlp_only`, `--exclude-run-manifest` holdout quarantine, runner/Colab wiring) are implemented and unit-tested. | Prospectively budget and execute Round-2 (`TARGET_FAMILY=mlp_only`, `ALPHAS=1.0,2.0,4.0`, `CONF_COUNT=32`, `EXCLUDE_RUN_MANIFESTS=<round1>/splits/confirmation/run.json`) into a separate run directory, keeping frozen acceptance thresholds unchanged. |
 | **P2** | **Legacy manifest invariants & maintenance (R07, R08)** — *merged & CI-verified* | Hardened `validate_edit_manifest` and `docs/PLAN_HISTORY.md` archive merged to `main`. | Done offline (green GitHub Actions `pytest`). |
 
 **Recent completed offline increments (retained):**

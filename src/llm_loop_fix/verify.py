@@ -16,6 +16,8 @@ import torch.nn.functional as F
 from .detector import LoopAnalysis, NoEditDiagnosis, RepetitionSpec, TokenTailSpec, detect_loop_onset, diagnose_generation_batch, observe_generation_health
 from .evaluation import InstructionRegistry, _validate_grading_batch, evaluate_generation_batch
 from .localize import (
+    TARGET_FAMILIES,
+    TargetFamily,
     LocalizationReport,
     build_norm_matched_random_column_control,
     build_norm_matched_random_direction_control,
@@ -1387,6 +1389,7 @@ def build_trial_candidate_grid(
     top_k_matrices: int = 2,
     top_k_columns: int = 64,
     min_positive_columns: int | None = None,
+    target_family: TargetFamily = "all",
     include_norm_matched_controls: bool = True,
     control_seed: int = 0,
     repetition_spec: RepetitionSpec | None = None,
@@ -1407,6 +1410,8 @@ def build_trial_candidate_grid(
         raise ValueError("Trial candidate grid requires a pure diagnostic run manifest (zero leakage)")
     if not isinstance(model, nn.Module) or any(m.training for m in model.modules()):
         raise ValueError("Trial candidate grid requires an eval-mode model")
+    if type(target_family) is not str or target_family not in TARGET_FAMILIES:
+        raise ValueError(f"target_family must be one of {TARGET_FAMILIES}")
     if (
         type(include_norm_matched_controls) is not bool
         or type(include_post_recovery_clean) is not bool
@@ -1474,6 +1479,7 @@ def build_trial_candidate_grid(
             "repair_acceptance_validated": False,
             "outcome": "abstained",
             "abstention_reason": reason,
+            "target_family": target_family,
             "diagnostic_run_sha256": diagnostic_run.sha256,
             "diagnosis_reasons": list(diagnosis.reasons),
             "candidates": [],
@@ -1522,6 +1528,7 @@ def build_trial_candidate_grid(
         activations,
         top_columns_per_matrix=top_k_columns,
         min_positive_columns=resolved_min_pos,
+        target_family=target_family,
     )
     if localization.abstained:
         return _emit_abstained(localization.abstention_reason or "localization_abstained")
@@ -1632,6 +1639,7 @@ def build_trial_candidate_grid(
         "record_type": "trial_candidate_grid_receipt",
         "repair_acceptance_validated": False,
         "outcome": "materialized",
+        "target_family": target_family,
         "diagnostic_run_sha256": diagnostic_run.sha256,
         "baseline_sha256": baseline.sha256,
         "diagnosis_reasons": list(diagnosis.reasons),

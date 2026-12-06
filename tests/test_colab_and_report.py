@@ -696,8 +696,10 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "_run_streaming" in all_source
     assert "stderr=subprocess.STDOUT" in all_source
     assert "subprocess.run(" not in all_source
+    assert "TARGET_FAMILY" in all_source
+    assert "EXCLUDE_RUN_MANIFESTS" in all_source
 
-    # Verify runner script syntax, telemetry completion resume guard, runtime-label, and confirm wiring.
+    # Verify runner script syntax, telemetry completion resume guard, runtime-label, Round-2 wiring, and confirm wiring.
     assert _RUNNER_SCRIPT.is_file()
     runner_text = _RUNNER_SCRIPT.read_text(encoding="utf-8")
     assert "stage-wp01" in runner_text
@@ -706,6 +708,8 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "discovery_comparison_report.html" in runner_text
     assert "telemetry_is_completed" in runner_text
     assert "--runtime-label" in runner_text
+    assert "--target-family" in runner_text
+    assert "--exclude-run-manifest" in runner_text
     assert "confirm-repair" in runner_text
     bash_check = subprocess.run(["bash", "-n", str(_RUNNER_SCRIPT)], capture_output=True, text=True, check=False)
     assert bash_check.returncode == 0, bash_check.stderr
@@ -713,6 +717,8 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     wp07_script = _REPO_ROOT / "scripts" / "run_wp07_discovery.sh"
     wp07_text = wp07_script.read_text(encoding="utf-8")
     assert "telemetry_is_completed" in wp07_text
+    assert "--target-family" in wp07_text
+    assert "--exclude-run-manifest" in wp07_text
     wp07_check = subprocess.run(["bash", "-n", str(wp07_script)], capture_output=True, text=True, check=False)
     assert wp07_check.returncode == 0, wp07_check.stderr
 

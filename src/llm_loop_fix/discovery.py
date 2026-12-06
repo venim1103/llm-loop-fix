@@ -38,6 +38,7 @@ CLEANUP_POLICIES = (
     "prune_after_select",
     "keep_all",
 )
+DISCOVERY_TARGET_FAMILIES = ("all", "mlp_only", "attn_only")
 _APPROX_CHECKPOINT_GIB = 1.6
 
 
@@ -96,6 +97,7 @@ class DiscoveryBudgetContract:
     max_wall_minutes_per_arm: int
     max_disk_gib: float
     retention_dir: str
+    target_family: Literal["all", "mlp_only", "attn_only"] = "all"
     runtime_label: str | None = None
     repair_acceptance_validated: bool = False
     schema_version: int = 1
@@ -120,6 +122,7 @@ def write_wp07_budget_contract(
     alphas: Sequence[float] = (0.5, 1.0, 2.0),
     top_k_matrices: int = 2,
     top_k_columns: int = 64,
+    target_family: Literal["all", "mlp_only", "attn_only"] = "all",
     include_norm_matched_controls: bool = True,
     control_seed: int = 0,
     ngc_image: str | None = None,
@@ -143,6 +146,8 @@ def write_wp07_budget_contract(
         raise ValueError("retention_dir must be a nonempty string")
     if cleanup_policy not in CLEANUP_POLICIES:
         raise ValueError(f"cleanup_policy must be one of {CLEANUP_POLICIES}")
+    if type(target_family) is not str or target_family not in DISCOVERY_TARGET_FAMILIES:
+        raise ValueError(f"target_family must be one of {DISCOVERY_TARGET_FAMILIES}")
     if type(include_norm_matched_controls) is not bool:
         raise ValueError("include_norm_matched_controls must be a boolean")
     if type(top_k_matrices) is not int or top_k_matrices < 1:
@@ -256,6 +261,7 @@ def write_wp07_budget_contract(
         alphas=ordered_alphas,
         top_k_matrices=top_k_matrices,
         top_k_columns=top_k_columns,
+        target_family=target_family,
         include_norm_matched_controls=include_norm_matched_controls,
         control_seed=control_seed,
         planned_trial_arms=planned_trial_arms,
@@ -1052,6 +1058,7 @@ def summarize_wp07_discovery(
         "ngc_image": budget.get("ngc_image"),
         "runtime_label": budget.get("runtime_label"),
         "runtime_admitted": admitted,
+        "target_family": trial.get("target_family") or budget.get("target_family", "all"),
         "localization_outcome": loc_outcome,
         "localization_abstention_reason": loc_abstain,
         "materialized_candidate_count": mat_count,

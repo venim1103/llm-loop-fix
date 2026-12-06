@@ -295,11 +295,15 @@ class PreparedTrainSplitsReceipt:
     unique_rows_available: int
     artifacts: dict[str, PreparedRunArtifact]
     disjoint_verified: bool
+    excluded_item_count: int = 0
+    excluded_manifest_sha256s: tuple[str, ...] = ()
     schema_version: int = field(default=1, init=False)
     record_type: str = field(default="prepared_gsm8k_train_splits", init=False)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        payload = asdict(self)
+        payload["excluded_manifest_sha256s"] = list(self.excluded_manifest_sha256s)
+        return payload
 
 
 def prepare_gsm8k_pilot(
@@ -448,6 +452,27 @@ def prepare_gsm8k_pilot(
     return receipt
 
 
+def _extract_excluded_manifest_markers(
+    manifest_paths: Sequence[str | Path],
+) -> tuple[tuple[str, ...], set[str], set[str]]:
+    if type(manifest_paths) not in (tuple, list) or len(manifest_paths) > 64:
+        raise ValueError("excluded_run_manifests must be a bounded tuple/list of at most 64 paths")
+    manifest_shas: list[str] = []
+    excluded_ids: set[str] = set()
+    excluded_norm_digests: set[str] = set()
+    for raw_path in manifest_paths:
+        text = _read_regular_utf8_text(Path(raw_path), max_bytes=64 * 1048576)
+        identity = EvaluationRunIdentity.from_json(text, max_bytes=64 * 1048576)
+        manifest_shas.append(identity.sha256)
+        for item in identity.dataset.items:
+            excluded_ids.add(item.item_id)
+            if item.prompt is not None:
+                excluded_norm_digests.add(hashlib.sha256(_normalize_question(item.prompt).encode("utf-8")).hexdigest())
+            for message in item.messages:
+                excluded_norm_digests.add(hashlib.sha256(_normalize_question(message.content).encode("utf-8")).hexdigest())
+    return tuple(sorted(set(manifest_shas))), excluded_ids, excluded_norm_digests
+
+
 def prepare_gsm8k_train_splits(
     gsm8k_train_jsonl: str | Path,
     output_dir: str | Path,
@@ -473,6 +498,8 @@ def prepare_gsm8k_train_splits(
     eos_token_ids: tuple[int, ...] = QWEN35_EXPECTED_EOS_TOKEN_IDS,
     quarantined_prompt_sha256: Sequence[str] = (),
     quarantined_normalized_prompt_sha256: Sequence[str] = (),
+    excluded_run_manifests: Sequence[str | Path] = (),
+    excluded_item_ids: Sequence[str] = (),
 ) -> PreparedTrainSplitsReceipt:
     """Deterministically partition MIT GSM8K train rows into strictly disjoint role manifests."""
     if type(seed) is not int or seed < 0:
@@ -491,6 +518,17 @@ def prepare_gsm8k_train_splits(
     _validate_git_commit(git_commit)
     q_raw = set(_validate_quarantine_markers(quarantined_prompt_sha256, "quarantined_prompt_sha256"))
     q_norm = set(_validate_quarantine_markers(quarantined_normalized_prompt_sha256, "quarantined_normalized_prompt_sha256"))
+    if type(excluded_item_ids) not in (tuple, list) or len(excluded_item_ids) > 10000:
+        raise ValueError("excluded_item_ids must be a bounded tuple/list of at most 10000 item IDs")
+    explicit_excluded_ids: set[str] = set()
+    for raw_id in excluded_item_ids:
+        if type(raw_id) is not str or not raw_id.strip():
+            raise ValueError("excluded_item_ids entries must be nonempty strings")
+        explicit_excluded_ids.add(raw_id.strip())
+    excluded_manifest_shas, manifest_excluded_ids, manifest_excluded_norm_digests = (
+        _extract_excluded_manifest_markers(excluded_run_manifests)
+    )
+    all_excluded_ids = explicit_excluded_ids | manifest_excluded_ids
     if (tokenizer_path is None) == (render_prompt_fn is None):
         raise ValueError("Provide exactly one of tokenizer_path or render_prompt_fn")
 
@@ -506,6 +544,18 @@ def prepare_gsm8k_train_splits(
         existing = by_norm.get(norm_q)
         if existing is None or question < existing[0]:
             by_norm[norm_q] = (question, extracted)
+
+    excluded_count = 0
+    if all_excluded_ids or manifest_excluded_norm_digests:
+        filtered_by_norm: dict[str, tuple[str, str]] = {}
+        for norm_q, pair in by_norm.items():
+            norm_digest = hashlib.sha256(norm_q.encode("utf-8")).hexdigest()
+            candidate_item_id = f"gsm8k-train-{norm_digest[:16]}"
+            if candidate_item_id in all_excluded_ids or norm_digest in manifest_excluded_norm_digests:
+                excluded_count += 1
+                continue
+            filtered_by_norm[norm_q] = pair
+        by_norm = filtered_by_norm
 
     total_needed = diagnostic_count + development_count + confirmation_count
     if total_needed > len(by_norm):
@@ -523,7 +573,7 @@ def prepare_gsm8k_train_splits(
         "confirmation": ordered_norms[diagnostic_count + development_count:total_needed],
     }
 
-    # Explicit pairwise disjointness verification across normalized prompts and item IDs.
+    # Explicit pairwise disjointness verification across normalized prompts, item IDs, and excluded holdouts.
     seen_norms: set[str] = set()
     seen_ids: set[str] = set()
     role_items: dict[str, tuple[EvaluationItem, ...]] = {}
@@ -536,6 +586,8 @@ def prepare_gsm8k_train_splits(
             question, answer = by_norm[norm_q]
             norm_digest = hashlib.sha256(norm_q.encode("utf-8")).hexdigest()
             item_id = f"gsm8k-train-{norm_digest[:16]}"
+            if item_id in all_excluded_ids or norm_digest in manifest_excluded_norm_digests:
+                raise ValueError(f"Excluded holdout item leaked into {role} split: {item_id}")
             if item_id in seen_ids:
                 raise ValueError(f"Item ID collision detected while building {role} split: {item_id}")
             seen_ids.add(item_id)
@@ -591,6 +643,8 @@ def prepare_gsm8k_train_splits(
         unique_rows_available=len(by_norm),
         artifacts=artifacts,
         disjoint_verified=True,
+        excluded_item_count=excluded_count,
+        excluded_manifest_sha256s=excluded_manifest_shas,
     )
     _atomic_write_utf8(
         out / "splits_receipt.json",
