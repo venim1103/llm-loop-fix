@@ -543,3 +543,48 @@ def test_norm_matched_non_orthogonal_direction_kind_label():
     )
     assert ctrl.kind == "random_direction"
     assert ctrl.total_relative_error <= 0.02
+
+
+@pytest.mark.parametrize("alpha", [1.0, 2.0, 4.0])
+def test_norm_matched_random_column_control_multi_matrix_skewed_bf16_high_alpha(alpha):
+    """Multi-matrix skewed BF16 targets (e.g. layers.23 + layers.19 at alpha=4.0) must calibrate within 2%."""
+    model = _TwoLayerMLPModel(d_out=64, d_in=512, seed=77, dtype=torch.bfloat16)
+    with torch.no_grad():
+        # Create an asymmetric outlier skew across layer 0 vs layer 1 targeted columns,
+        # while keeping realistic high-magnitude non-targeted columns (mirroring negative-writer cols).
+        w0 = model.model.layers[0].mlp.down_proj.weight
+        w1 = model.model.layers[1].mlp.down_proj.weight
+        w0[0, :32] = 0.25
+        w0[0, 32:96] = -0.30
+        w1[0, :32] = 0.20
+        w1[0, 0] = 1.60  # Extreme outlier column in layer 1 (like layers.19 col 11)
+        w1[0, 32:128] = -0.45
+    baseline = capture_model_baseline(model)
+    p0 = next(t for t in baseline.tensors if t.name == "model.layers.0.mlp.down_proj.weight")
+    p1 = next(t for t in baseline.tensors if t.name == "model.layers.1.mlp.down_proj.weight")
+    u = (1.0,) + (0.0,) * 63
+    budget = PatchBudget(6.0, 4, 4, 64 * 512, 64 * 512, 1.0, 1.0)
+    targeted = PatchProposal(
+        baseline=baseline,
+        budget=budget,
+        alpha=alpha,
+        targets=(
+            PatchTarget(p0, 0, u, tuple(range(32))),
+            PatchTarget(p1, 1, u, tuple(range(32))),
+        ),
+    )
+    calibrated = build_norm_matched_random_column_control(
+        model, targeted, seed=5, norm_rel_tol=0.02, max_draws=64
+    )
+    assert calibrated.control_proposal.alpha <= 6.0
+    assert calibrated.total_relative_error <= 0.02
+    assert all(err <= 0.02 for _, err in calibrated.per_matrix_relative_errors)
+    # Disjoint energy-balanced columns do not overlap targeted columns when balanced path activates.
+    if calibrated.draws_attempted > 1:
+        for tgt, ctrl_t in zip(targeted.targets, calibrated.control_proposal.targets):
+            assert set(ctrl_t.columns).isdisjoint(tgt.columns)
+    audit = audit_control_perturbations(
+        model, targeted, {"ctrl_col": calibrated.control_proposal}, norm_rel_tol=0.02
+    )
+    assert audit["norm_matching_validated"] is True
+    assert capture_model_baseline(model) == baseline

@@ -928,6 +928,76 @@ def build_norm_matched_random_direction_control(
     )
 
 
+def _sample_energy_matched_disjoint_columns(
+    energies: Sequence[float],
+    pool: Sequence[int],
+    k: int,
+    goal_energy: float,
+    *,
+    gen: torch.Generator,
+    rel_norm_tol: float,
+) -> Optional[tuple[int, ...]]:
+    """Draw `k` seeded random disjoint columns and run bounded 1-swap energy balancing."""
+    if len(pool) < k or k <= 0 or not math.isfinite(goal_energy) or goal_energy < 0.0:
+        return None
+    perm = torch.randperm(len(pool), generator=gen).tolist()
+    chosen = [int(pool[idx]) for idx in perm[:k]]
+    unused = [int(pool[idx]) for idx in perm[k:]]
+    cur_e = sum(energies[c] for c in chosen)
+    target_norm = math.sqrt(max(goal_energy, 0.0))
+    # Aim strictly tighter than rel_norm_tol so post-cast BF16 rounding stays well inside tolerance.
+    stop_rel = max(1e-4, 0.15 * rel_norm_tol)
+
+    max_swaps = min(len(unused), max(64, 4 * k))
+    for _ in range(max_swaps):
+        cur_norm = math.sqrt(max(cur_e, 0.0))
+        if target_norm > 0.0 and abs(cur_norm - target_norm) / target_norm <= stop_rel:
+            break
+        if target_norm == 0.0 and cur_norm == 0.0:
+            break
+        need = goal_energy - cur_e
+        if need > 0.0:
+            pos_in = min(range(k), key=lambda i: energies[chosen[i]])
+            e_in = energies[chosen[pos_in]]
+            best_pos_out = -1
+            best_gap = abs(need)
+            for u_idx, col_out in enumerate(unused):
+                delta = energies[col_out] - e_in
+                if delta <= 0.0:
+                    continue
+                gap = abs(need - delta)
+                if gap < best_gap:
+                    best_gap = gap
+                    best_pos_out = u_idx
+            if best_pos_out < 0:
+                break
+            col_out = unused[best_pos_out]
+            unused[best_pos_out] = chosen[pos_in]
+            chosen[pos_in] = col_out
+            cur_e += energies[col_out] - e_in
+        else:
+            pos_in = max(range(k), key=lambda i: energies[chosen[i]])
+            e_in = energies[chosen[pos_in]]
+            best_pos_out = -1
+            best_gap = abs(need)
+            for u_idx, col_out in enumerate(unused):
+                delta = energies[col_out] - e_in
+                if delta >= 0.0:
+                    continue
+                gap = abs(need - delta)
+                if gap < best_gap:
+                    best_gap = gap
+                    best_pos_out = u_idx
+            if best_pos_out < 0:
+                break
+            col_out = unused[best_pos_out]
+            unused[best_pos_out] = chosen[pos_in]
+            chosen[pos_in] = col_out
+            cur_e += energies[col_out] - e_in
+
+    return tuple(chosen)
+
+
 @torch.no_grad()
 def build_norm_matched_random_column_control(
     model: nn.Module,
@@ -945,19 +1015,103 @@ def build_norm_matched_random_column_control(
     )
     gen = torch.Generator(device="cpu").manual_seed(seed)
 
+    # Precompute per-column squared projection energies on disjoint non-targeted columns
+    # so multi-matrix controls and high-alpha sweeps can balance per-matrix ratios within max_alpha.
+    per_target_meta: list[tuple[list[float], list[int], float, float, float]] = []
+    disjoint_feasible = True
+    alpha_lo = 0.0
+    alpha_hi = float(proposal.budget.max_alpha)
+    expected_random_energy_sq_sum = 0.0
+    for target in proposal.targets:
+        w_cpu = weights[target.parameter.name].float().cpu()
+        u_cpu = torch.tensor(target.direction, dtype=torch.float32, device="cpu")
+        energies = torch.mv(w_cpu.t(), u_cpu).double().pow(2).tolist()
+        targeted_set = set(target.columns)
+        pool = [j for j in range(target.parameter.shape[1]) if j not in targeted_set]
+        k = len(target.columns)
+        if len(pool) < k:
+            disjoint_feasible = False
+            per_target_meta.append((energies, pool, 0.0, 0.0, 0.0))
+            continue
+        pool_e = sorted(energies[j] for j in pool)
+        min_e = sum(pool_e[:k])
+        max_e = sum(pool_e[-k:])
+        mean_e = sum(pool_e) / len(pool_e)
+        expected_random_energy_sq_sum += k * mean_e
+        per_target_meta.append((energies, pool, min_e, max_e, mean_e))
+        t_norm = target_norms[target.parameter.name]
+        if t_norm > 0.0:
+            if max_e <= 0.0:
+                disjoint_feasible = False
+            else:
+                alpha_lo = max(alpha_lo, t_norm / math.sqrt(max_e))
+                if min_e > 0.0:
+                    alpha_hi = min(alpha_hi, t_norm / math.sqrt(min_e))
+
+    balanced_alphas: list[float] = []
+    if disjoint_feasible and alpha_hi > 0.0 and alpha_lo <= alpha_hi * (1.0 + norm_rel_tol):
+        eff_lo = min(alpha_lo, alpha_hi)
+        eff_hi = alpha_hi
+        margin_lo = min(eff_hi, eff_lo * 1.005) if eff_lo > 0.0 else eff_hi * 0.1
+        margin_hi = max(margin_lo, eff_hi * 0.995)
+        raw_candidates: list[float] = []
+        if expected_random_energy_sq_sum > 0.0:
+            natural_alpha = total_target_norm / math.sqrt(expected_random_energy_sq_sum)
+            raw_candidates.append(min(margin_hi, max(margin_lo, natural_alpha)))
+        raw_candidates.append(min(margin_hi, max(margin_lo, float(proposal.alpha))))
+        raw_candidates.append(0.5 * (margin_lo + margin_hi))
+        raw_candidates.append(margin_hi)
+        for cand_a in raw_candidates:
+            if math.isfinite(cand_a) and 0.0 < cand_a <= float(proposal.budget.max_alpha):
+                if all(abs(cand_a - prev) > 1e-6 for prev in balanced_alphas):
+                    balanced_alphas.append(cand_a)
+
     best_attempt: Optional[tuple[float, NormMatchedControlResult]] = None
     for draw in range(1, max_draws + 1):
-        control_targets = tuple(
-            PatchTarget(
-                parameter=target.parameter,
-                layer_idx=target.layer_idx,
-                direction=target.direction,
-                columns=tuple(
-                    int(idx) for idx in torch.randperm(target.parameter.shape[1], generator=gen)[: len(target.columns)].tolist()
-                ),
+        # First draw tries unstratified uniform random columns; subsequent draws use
+        # seeded disjoint energy-balanced columns when multi-matrix ratios or max_alpha require it.
+        if draw == 1 or not balanced_alphas:
+            control_targets = tuple(
+                PatchTarget(
+                    parameter=target.parameter,
+                    layer_idx=target.layer_idx,
+                    direction=target.direction,
+                    columns=tuple(
+                        int(idx) for idx in torch.randperm(target.parameter.shape[1], generator=gen)[: len(target.columns)].tolist()
+                    ),
+                )
+                for target in proposal.targets
             )
-            for target in proposal.targets
-        )
+        else:
+            alpha_c = balanced_alphas[(draw - 2) % len(balanced_alphas)]
+            built_targets = []
+            failed_draw = False
+            for target, (energies, pool, _min_e, _max_e, _mean_e) in zip(proposal.targets, per_target_meta):
+                t_norm = target_norms[target.parameter.name]
+                goal_e = (t_norm / alpha_c) ** 2
+                cols = _sample_energy_matched_disjoint_columns(
+                    energies,
+                    pool,
+                    len(target.columns),
+                    goal_e,
+                    gen=gen,
+                    rel_norm_tol=norm_rel_tol,
+                )
+                if cols is None:
+                    failed_draw = True
+                    break
+                built_targets.append(
+                    PatchTarget(
+                        parameter=target.parameter,
+                        layer_idx=target.layer_idx,
+                        direction=target.direction,
+                        columns=cols,
+                    )
+                )
+            if failed_draw:
+                continue
+            control_targets = tuple(built_targets)
+
         cal_alpha, _ = _bisect_alpha_for_stored_norm(
             control_targets, weights, total_target_norm, proposal.budget.max_alpha
         )

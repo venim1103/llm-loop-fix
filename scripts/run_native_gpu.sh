@@ -580,6 +580,130 @@ except Exception:
 PY
 }
 
+discovery_splits_match() {
+    local splits_dir=$1
+    local clean_dir=$2
+    local splits_rec="$splits_dir/splits_receipt.json"
+    local clean_rec="$clean_dir/clean_corpus_receipt.json"
+    [[ -s "$splits_rec" && -s "$clean_rec" ]] || return 1
+    PYTHONPATH="$REPO_ROOT/src${PYTHONPATH:+:$PYTHONPATH}" "$PYTHON_BIN" - \
+        "$splits_dir" "$clean_dir" \
+        "$DIAG_COUNT" "$DEV_COUNT" "$CONF_COUNT" "$SAMPLES_PER_ITEM" "$SEED" \
+        "$EFFECTIVE_BACKEND" "$EFFECTIVE_BACKEND_VERSION" "$EFFECTIVE_DTYPE" \
+        "$EFFECTIVE_MAX_NEW" "$EFFECTIVE_MAX_LEN" "$EXCLUDE_RUN_MANIFESTS" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+from llm_loop_fix.records import EvaluationRunIdentity
+
+(
+    splits_dir_raw,
+    clean_dir_raw,
+    diag_n_raw,
+    dev_n_raw,
+    conf_n_raw,
+    samples_raw,
+    seed_raw,
+    backend,
+    backend_version,
+    dtype,
+    max_new_raw,
+    max_len_raw,
+    exclude_raw,
+) = sys.argv[1:14]
+try:
+    splits_dir = Path(splits_dir_raw)
+    clean_dir = Path(clean_dir_raw)
+    srec = json.loads((splits_dir / "splits_receipt.json").read_text(encoding="utf-8"))
+    crec = json.loads((clean_dir / "clean_corpus_receipt.json").read_text(encoding="utf-8"))
+    if srec.get("record_type") != "prepared_gsm8k_train_splits" or srec.get("disjoint_verified") is not True:
+        raise SystemExit(1)
+    if crec.get("record_type") != "prepared_clean_corpus":
+        raise SystemExit(1)
+    if int(srec.get("seed", -1)) != int(seed_raw):
+        raise SystemExit(1)
+
+    expected_excl_shas = []
+    if exclude_raw.strip():
+        for part in exclude_raw.split(","):
+            p = part.strip()
+            if not p:
+                continue
+            ident = EvaluationRunIdentity.from_json(Path(p).read_text(encoding="utf-8"), max_bytes=64 * 1048576)
+            expected_excl_shas.append(ident.sha256)
+    expected_excl_shas = sorted(set(expected_excl_shas))
+    recorded_excl_shas = sorted(srec.get("excluded_manifest_sha256s", []))
+    if recorded_excl_shas != expected_excl_shas:
+        raise SystemExit(1)
+
+    role_counts = {
+        "diagnostic": int(diag_n_raw),
+        "development": int(dev_n_raw),
+        "confirmation": int(conf_n_raw),
+    }
+    artifacts = srec.get("artifacts", {})
+    for role, expected_n in role_counts.items():
+        art = artifacts.get(role)
+        if not isinstance(art, dict):
+            raise SystemExit(1)
+        run_sha = art.get("run_sha256")
+        prompts_sha = art.get("prompts_sha256")
+        run_path = splits_dir / role / "run.json"
+        prompts_path = splits_dir / role / "prompts.json"
+        if not run_path.is_file() or not prompts_path.is_file():
+            raise SystemExit(1)
+        if hashlib.sha256(prompts_path.read_bytes()).hexdigest() != prompts_sha:
+            raise SystemExit(1)
+        ident = EvaluationRunIdentity.from_json(
+            run_path.read_text(encoding="utf-8"),
+            expected_sha256=run_sha,
+            max_bytes=64 * 1048576,
+        )
+        if len(ident.dataset.items) != expected_n:
+            raise SystemExit(1)
+        p = ident.profile
+        if (
+            p.backend != backend
+            or p.backend_version != backend_version
+            or p.dtype != dtype
+            or p.max_new_tokens != int(max_new_raw)
+            or p.max_model_len != int(max_len_raw)
+            or p.samples_per_item != int(samples_raw)
+        ):
+            raise SystemExit(1)
+
+    cart = crec.get("artifact")
+    if not isinstance(cart, dict):
+        raise SystemExit(1)
+    c_run_path = clean_dir / "run.json"
+    c_prompts_path = clean_dir / "prompts.json"
+    if not c_run_path.is_file() or not c_prompts_path.is_file():
+        raise SystemExit(1)
+    if hashlib.sha256(c_prompts_path.read_bytes()).hexdigest() != cart.get("prompts_sha256"):
+        raise SystemExit(1)
+    c_ident = EvaluationRunIdentity.from_json(
+        c_run_path.read_text(encoding="utf-8"),
+        expected_sha256=cart.get("run_sha256"),
+        max_bytes=64 * 1048576,
+    )
+    cp = c_ident.profile
+    if (
+        cp.backend != backend
+        or cp.backend_version != backend_version
+        or cp.dtype != dtype
+        or cp.max_new_tokens != int(max_new_raw)
+        or cp.max_model_len != int(max_len_raw)
+    ):
+        raise SystemExit(1)
+except SystemExit:
+    raise
+except Exception:
+    raise SystemExit(1)
+PY
+}
+
 stage_pilot() {
     require_dir "BASE_MODEL_DIR" "$BASE_MODEL_DIR"
     require_dir "EDITED_MODEL_DIR" "$EDITED_MODEL_DIR"
@@ -760,64 +884,68 @@ stage_discovery() {
     printf '[Native] export-gsm8k (split=train, source_mode=%s) -> %s\n' "$GSM8K_SOURCE_MODE" "$gsm_jsonl"
     run_cli "${exp_args[@]}" >/dev/null
 
-    local git_commit
-    git_commit=$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || printf '%040d' 0)
-    local prep_args=(
-        prepare-gsm8k
-        --mode train-splits
-        --input-jsonl "$gsm_jsonl"
-        --output-dir "$splits_dir"
-        --tokenizer "$BASE_MODEL_DIR"
-        --diagnostic-count "$DIAG_COUNT"
-        --development-count "$DEV_COUNT"
-        --confirmation-count "$CONF_COUNT"
-        --samples-per-item "$SAMPLES_PER_ITEM"
-        --seed "$SEED"
-        --backend "$EFFECTIVE_BACKEND"
-        --backend-version "$EFFECTIVE_BACKEND_VERSION"
-        --dtype "$EFFECTIVE_DTYPE"
-        --max-new-tokens "$EFFECTIVE_MAX_NEW"
-        --max-model-len "$EFFECTIVE_MAX_LEN"
-        --git-commit "$git_commit"
-    )
-    if [[ -n "$EXCLUDE_RUN_MANIFESTS" ]]; then
-        local _old_ifs=$IFS
-        local -a _excl_paths=()
-        local _excl_item
-        IFS=',' read -r -a _excl_paths <<< "$EXCLUDE_RUN_MANIFESTS"
-        IFS=$_old_ifs
-        for _excl_item in "${_excl_paths[@]}"; do
-            _excl_item=${_excl_item#"${_excl_item%%[![:space:]]*}"}
-            _excl_item=${_excl_item%"${_excl_item##*[![:space:]]}"}
-            if [[ -n "$_excl_item" ]]; then
-                prep_args+=(--exclude-run-manifest "$_excl_item")
-            fi
-        done
+    if discovery_splits_match "$splits_dir" "$clean_dir"; then
+        printf '[Native] Reusing existing frozen discovery splits and clean corpus manifests: %s\n' "$splits_dir"
+    else
+        local git_commit
+        git_commit=$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || printf '%040d' 0)
+        local prep_args=(
+            prepare-gsm8k
+            --mode train-splits
+            --input-jsonl "$gsm_jsonl"
+            --output-dir "$splits_dir"
+            --tokenizer "$BASE_MODEL_DIR"
+            --diagnostic-count "$DIAG_COUNT"
+            --development-count "$DEV_COUNT"
+            --confirmation-count "$CONF_COUNT"
+            --samples-per-item "$SAMPLES_PER_ITEM"
+            --seed "$SEED"
+            --backend "$EFFECTIVE_BACKEND"
+            --backend-version "$EFFECTIVE_BACKEND_VERSION"
+            --dtype "$EFFECTIVE_DTYPE"
+            --max-new-tokens "$EFFECTIVE_MAX_NEW"
+            --max-model-len "$EFFECTIVE_MAX_LEN"
+            --git-commit "$git_commit"
+        )
+        if [[ -n "$EXCLUDE_RUN_MANIFESTS" ]]; then
+            local _old_ifs=$IFS
+            local -a _excl_paths=()
+            local _excl_item
+            IFS=',' read -r -a _excl_paths <<< "$EXCLUDE_RUN_MANIFESTS"
+            IFS=$_old_ifs
+            for _excl_item in "${_excl_paths[@]}"; do
+                _excl_item=${_excl_item#"${_excl_item%%[![:space:]]*}"}
+                _excl_item=${_excl_item%"${_excl_item##*[![:space:]]}"}
+                if [[ -n "$_excl_item" ]]; then
+                    prep_args+=(--exclude-run-manifest "$_excl_item")
+                fi
+            done
+        fi
+        local clean_args=(
+            prepare-clean-corpus
+            --builtin-mit-corpus
+            --output-dir "$clean_dir"
+            --tokenizer "$BASE_MODEL_DIR"
+            --quarantined-run-manifest "$splits_dir/diagnostic/run.json"
+            --quarantined-run-manifest "$splits_dir/development/run.json"
+            --quarantined-run-manifest "$splits_dir/confirmation/run.json"
+            --backend "$EFFECTIVE_BACKEND"
+            --backend-version "$EFFECTIVE_BACKEND_VERSION"
+            --dtype "$EFFECTIVE_DTYPE"
+            --max-new-tokens "$EFFECTIVE_MAX_NEW"
+            --max-model-len "$EFFECTIVE_MAX_LEN"
+            --git-commit "$git_commit"
+        )
+        if [[ "$ALLOW_UNPINNED_CHAT_TEMPLATE" == "1" ]]; then
+            prep_args+=(--allow-unpinned-chat-template)
+            clean_args+=(--allow-unpinned-chat-template)
+        fi
+        printf '[Native] prepare-gsm8k (mode=train-splits, diag=%s, dev=%s, conf=%s, backend=%s@%s)\n' \
+            "$DIAG_COUNT" "$DEV_COUNT" "$CONF_COUNT" "$EFFECTIVE_BACKEND" "$EFFECTIVE_BACKEND_VERSION"
+        HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${prep_args[@]}" >/dev/null
+        printf '[Native] prepare-clean-corpus -> %s\n' "$clean_dir"
+        HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${clean_args[@]}" >/dev/null
     fi
-    local clean_args=(
-        prepare-clean-corpus
-        --builtin-mit-corpus
-        --output-dir "$clean_dir"
-        --tokenizer "$BASE_MODEL_DIR"
-        --quarantined-run-manifest "$splits_dir/diagnostic/run.json"
-        --quarantined-run-manifest "$splits_dir/development/run.json"
-        --quarantined-run-manifest "$splits_dir/confirmation/run.json"
-        --backend "$EFFECTIVE_BACKEND"
-        --backend-version "$EFFECTIVE_BACKEND_VERSION"
-        --dtype "$EFFECTIVE_DTYPE"
-        --max-new-tokens "$EFFECTIVE_MAX_NEW"
-        --max-model-len "$EFFECTIVE_MAX_LEN"
-        --git-commit "$git_commit"
-    )
-    if [[ "$ALLOW_UNPINNED_CHAT_TEMPLATE" == "1" ]]; then
-        prep_args+=(--allow-unpinned-chat-template)
-        clean_args+=(--allow-unpinned-chat-template)
-    fi
-    printf '[Native] prepare-gsm8k (mode=train-splits, diag=%s, dev=%s, conf=%s, backend=%s@%s)\n' \
-        "$DIAG_COUNT" "$DEV_COUNT" "$CONF_COUNT" "$EFFECTIVE_BACKEND" "$EFFECTIVE_BACKEND_VERSION"
-    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${prep_args[@]}" >/dev/null
-    printf '[Native] prepare-clean-corpus -> %s\n' "$clean_dir"
-    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${clean_args[@]}" >/dev/null
 
     local splits_rec="$splits_dir/splits_receipt.json"
     local clean_rec="$clean_dir/clean_corpus_receipt.json"
@@ -880,6 +1008,10 @@ stage_discovery() {
         loc_args+=(--no-norm-matched-controls)
     fi
     if [[ ! -s "$trial_rec" ]]; then
+        if [[ -d "$trial_dir/trials" && ! -L "$trial_dir/trials" ]]; then
+            printf '[Native] Removing incomplete trial staging directory before retry: %s\n' "$trial_dir/trials"
+            rm -rf "$trial_dir/trials"
+        fi
         printf '[Native] localize-candidates device=%s target_family=%s alphas=%s -> %s\n' \
             "$EFFECTIVE_DEVICE" "$TARGET_FAMILY" "$ALPHAS" "$trial_dir"
         HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${loc_args[@]}" >/dev/null
