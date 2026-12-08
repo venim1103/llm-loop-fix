@@ -1000,3 +1000,363 @@ def test_discovery_budget_contract_records_target_family_and_expanded_alphas(tmp
     )
     assert summary["target_family"] == "mlp_only"
     assert summary["validated_export_enabled"] is False
+
+
+def test_probe_exclude_cap_hit_from_clean_filters_non_span_and_post_span_cap_hits():
+    from dataclasses import replace as dc_replace
+    import torch
+    import torch.nn as nn
+    from llm_loop_fix.detector import RepetitionSpec, observe_generation_health
+    from llm_loop_fix.probe import collect_recorded_contrastive_activations
+
+    class _Block(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.mlp = nn.Module()
+            self.mlp.down_proj = nn.Linear(4, 4, bias=False)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return self.mlp.down_proj(x)
+
+    class _ToyModel(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.embed = nn.Embedding(64, 4)
+            self.model = nn.Module()
+            self.model.layers = nn.ModuleList([_Block()])
+            self.forward_calls = 0
+
+        def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+            self.forward_calls += 1
+            x = self.embed(input_ids)
+            for layer in self.model.layers:
+                x = layer(x)
+            return x
+
+    model = _ToyModel().eval()
+    with torch.no_grad():
+        # Encode token_id directly into channel 0 so we can read back exact token averages!
+        model.embed.weight.zero_()
+        for tok in range(64):
+            model.embed.weight[tok, 0] = float(tok)
+        model.model.layers[0].mlp.down_proj.weight.copy_(torch.eye(4))
+
+    spec = RepetitionSpec(min_period=1, max_period=4, min_repeats=3)
+    exp_id, prof_id = "e" * 64, "p" * 64
+
+    def _rec(item_id: str, gen_ids: tuple[int, ...], finish_reason: str) -> GenerationRecord:
+        raw = GenerationRecord(
+            experiment_id=exp_id,
+            candidate_id="base",
+            profile_id=prof_id,
+            key=SampleKey(item_id, 0, 0),
+            prompt_tokens=2,
+            generated_token_ids=gen_ids,
+            generated_text="ok",
+            finish_reason=finish_reason,
+            prompt_token_ids=(1, 2),
+        )
+        health = observe_generation_health(raw, thinking_required=False, repetition_spec=spec)
+        return dc_replace(raw, health=health)
+
+    # Record 0: normal clean stop (token value 10.0)
+    r_clean = _rec("item-0", (10, 10), "stop")
+    # Record 1: 32K cap-hit WITHOUT exact spans (token values 50, 51 -> mean 50.5) — poisons clean mean unless excluded
+    r_cap_no_span = _rec("item-1", (50, 51), "length")
+    # Record 2: 32K cap-hit WITH exact span [2, 5) (tokens 30, 30, 30):
+    # pre-onset prefix [0, 2) = (20, 20), loop span [2, 5) = (30, 30, 30), post-span tail [5, 7) = (60, 60)
+    r_cap_with_span = _rec("item-2", (20, 20, 30, 30, 30, 60, 60), "length")
+    assert r_clean.health is not None and not r_clean.health.repetition.spans
+    assert r_cap_no_span.health is not None and not r_cap_no_span.health.repetition.spans
+    assert r_cap_with_span.health is not None and len(r_cap_with_span.health.repetition.spans) == 1
+
+    model.forward_calls = 0
+    stats_default = collect_recorded_contrastive_activations(
+        model,
+        [r_clean, r_cap_no_span, r_cap_with_span],
+        convention="observed_token",
+        prompt_balanced=True,
+        balance_by="item",
+        include_post_recovery_clean=True,
+        exclude_cap_hit_from_clean=False,
+    )
+    assert model.forward_calls == 3
+    assert stats_default.num_clean_prompts == 2
+    assert stats_default.num_looping_prompts == 1
+    # Clean item means: item-0 = 10, item-1 = 50.5, item-2 = mean(20,20,60,60)=40 -> average = 100.5/3
+    default_clean_mean = (stats_default.residual_clean_sum[0] / stats_default.residual_clean_count[0])[0].item()
+    assert default_clean_mean == pytest.approx((10.0 + 50.5 + 40.0) / 3.0)
+
+    model.forward_calls = 0
+    stats_excl = collect_recorded_contrastive_activations(
+        model,
+        [r_clean, r_cap_no_span, r_cap_with_span],
+        convention="observed_token",
+        prompt_balanced=True,
+        balance_by="item",
+        include_post_recovery_clean=True,
+        exclude_cap_hit_from_clean=True,
+    )
+    # Forward pass for non-span cap-hit is skipped completely!
+    assert model.forward_calls == 2
+    assert stats_excl.num_clean_prompts == 1
+    assert stats_excl.num_looping_prompts == 1
+    # Clean item means: item-0 = 10, item-2 pre-onset only = 20 (post-span 60 excluded) -> average = 15.0
+    excl_clean_mean = (stats_excl.residual_clean_sum[0] / stats_excl.residual_clean_count[0])[0].item()
+    assert excl_clean_mean == pytest.approx(15.0)
+    # Loop mean unchanged = 30.0
+    excl_loop_mean = (stats_excl.residual_loop_sum[0] / stats_excl.residual_loop_count[0])[0].item()
+    assert excl_loop_mean == pytest.approx(30.0)
+
+
+def test_localize_matrix_score_top_k_sum_outranks_diffuse_noise():
+    import torch
+    import torch.nn as nn
+    from llm_loop_fix.localize import localize_loop_culprits
+    from llm_loop_fix.probe import TrajectoryActivations
+
+    class _Block(nn.Module):
+        def __init__(self, d_model: int, d_mlp: int):
+            super().__init__()
+            self.mlp = nn.Module()
+            self.mlp.down_proj = nn.Linear(d_mlp, d_model, bias=False)
+
+    class _MiniModel(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.model = nn.Module()
+            self.model.layers = nn.ModuleList([_Block(4, 6), _Block(4, 6)])
+
+    model = _MiniModel().eval()
+    with torch.no_grad():
+        for p in model.parameters():
+            p.zero_()
+        # Layer 0: diffuse noise across all 6 cols (each col score = 0.4 -> all_pos_sum = 2.4, top-2 sum = 0.8)
+        model.model.layers[0].mlp.down_proj.weight[0, :] = 0.4
+        # Layer 1: concentrated loop writer in 2 cols (col 0,1 = 0.9, rest 0 -> all_pos_sum = 1.8, top-2 sum = 1.8)
+        model.model.layers[1].mlp.down_proj.weight[0, :2] = 0.9
+
+    u = torch.tensor([1.0, 0.0, 0.0, 0.0])
+    acts = TrajectoryActivations(
+        residual_loop_sum={0: u * 2.0, 1: u * 2.0},
+        residual_clean_sum={0: torch.zeros(4), 1: torch.zeros(4)},
+        residual_loop_count={0: 2, 1: 2},
+        residual_clean_count={0: 2, 1: 2},
+        module_input_loop_sum={
+            "model.layers.0.mlp.down_proj": torch.ones(6) * 2.0,
+            "model.layers.1.mlp.down_proj": torch.ones(6) * 2.0,
+        },
+        module_input_clean_sum={
+            "model.layers.0.mlp.down_proj": torch.zeros(6),
+            "model.layers.1.mlp.down_proj": torch.zeros(6),
+        },
+        module_input_loop_count={
+            "model.layers.0.mlp.down_proj": 2,
+            "model.layers.1.mlp.down_proj": 2,
+        },
+        module_input_clean_count={
+            "model.layers.0.mlp.down_proj": 2,
+            "model.layers.1.mlp.down_proj": 2,
+        },
+    )
+
+    rep_all_pos = localize_loop_culprits(
+        model, acts, top_columns_per_matrix=2, matrix_score_mode="all_pos_sum"
+    )
+    assert rep_all_pos.ranked_culprits[0].module_name == "model.layers.0.mlp.down_proj"
+    assert rep_all_pos.ranked_culprits[0].combined_score == pytest.approx(2.4)
+    assert rep_all_pos.ranked_culprits[1].combined_score == pytest.approx(1.8)
+    assert rep_all_pos.to_summary_dict()["matrix_score_mode"] == "all_pos_sum"
+
+    rep_top_k = localize_loop_culprits(
+        model, acts, top_columns_per_matrix=2, matrix_score_mode="top_k_sum"
+    )
+    assert rep_top_k.ranked_culprits[0].module_name == "model.layers.1.mlp.down_proj"
+    assert rep_top_k.ranked_culprits[0].combined_score == pytest.approx(1.8)
+    assert rep_top_k.ranked_culprits[1].module_name == "model.layers.0.mlp.down_proj"
+    assert rep_top_k.ranked_culprits[1].combined_score == pytest.approx(0.8)
+    assert rep_top_k.to_summary_dict()["matrix_score_mode"] == "top_k_sum"
+
+    with pytest.raises(ValueError, match="matrix_score_mode"):
+        localize_loop_culprits(model, acts, matrix_score_mode="bogus")  # type: ignore[arg-type]
+
+
+def test_budget_contract_and_causal_controls_selected_only_mode(tmp_path: Path, monkeypatch, capsys):
+    raw_train = _write_fake_gsm8k_train(tmp_path / "raw_train.jsonl", count=60)
+    splits_dir = tmp_path / "splits"
+    splits_rec = prepare_gsm8k_train_splits(
+        raw_train,
+        splits_dir,
+        render_prompt_fn=_dummy_renderer,
+        diagnostic_count=4,
+        development_count=6,
+        confirmation_count=16,
+        samples_per_item=1,
+        seed=0,
+    )
+    dev_art = splits_rec.artifacts["development"]
+    dev_run = EvaluationRunIdentity.from_json(
+        Path(dev_art.run_path).read_text(encoding="utf-8"),
+        expected_sha256=dev_art.run_sha256,
+        max_bytes=64 * 1048576,
+    )
+    raw_ctx = json.loads(Path(dev_art.prompts_path).read_text(encoding="utf-8"))
+    contexts = {k: (tuple(v[0]), bool(v[1])) for k, v in raw_ctx.items()}
+    item_ids = [item.item_id for item in dev_run.dataset.items]
+
+    clean_sha = "c" * 64
+    clean_rec = tmp_path / "clean_receipt.json"
+    clean_rec.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "prepared_clean_corpus",
+            "artifact": {"run_sha256": clean_sha, "item_count": 32, "sample_count": 32},
+        }),
+        encoding="utf-8",
+    )
+    export_rec = tmp_path / "export_receipt.json"
+    export_rec.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "mit_gsm8k_export_receipt",
+            "split": "train",
+            "license_id": "MIT",
+            "row_count": 60,
+            "output_jsonl_sha256": "1" * 64,
+        }),
+        encoding="utf-8",
+    )
+
+    budget_json = tmp_path / "budget_selected_only.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-loop-fix",
+            "write-discovery-budget",
+            "--train-splits-receipt",
+            str(splits_dir / "splits_receipt.json"),
+            "--clean-corpus-receipt",
+            str(clean_rec),
+            "--export-receipt",
+            str(export_rec),
+            "--output-json",
+            str(budget_json),
+            "--runtime-label",
+            "native:strict-bf16:vllm:0.34.0",
+            "--alphas",
+            "1.0,2.0",
+            "--target-family",
+            "mlp_only",
+            "--matrix-score",
+            "top_k_sum",
+            "--exclude-cap-hit-clean",
+            "--controls-scope",
+            "selected_only",
+        ],
+    )
+    cli.main()
+    bud_payload = json.loads(capsys.readouterr().out)
+    assert bud_payload["matrix_score_mode"] == "top_k_sum"
+    assert bud_payload["exclude_cap_hit_from_clean"] is True
+    assert bud_payload["controls_scope"] == "selected_only"
+
+    # Evaluate base, targeted_a1, targeted_a2, and ONLY the selected winner's controls (ctrl_dir_a1 + ctrl_col_a1).
+    # Unselected alpha 2.0 controls (ctrl_dir_a2, ctrl_col_a2) are intentionally NOT written to disk.
+    dev_dir = tmp_path / "dev"
+    ppl_dir = tmp_path / "ppl"
+    base_correct = {iid: (idx < 2) for idx, iid in enumerate(item_ids)}
+    base_loop = {iid: (idx >= 2) for idx, iid in enumerate(item_ids)}
+    base_jsonl = _make_graded_jsonl(dev_dir / "base.graded.jsonl", dev_run, contexts, "base", base_correct, base_loop)
+    _make_graded_jsonl(
+        dev_dir / "targeted_a1.graded.jsonl",
+        dev_run,
+        contexts,
+        "targeted_a1",
+        {iid: (idx < 5) for idx, iid in enumerate(item_ids)},
+        {iid: (idx >= 5) for idx, iid in enumerate(item_ids)},
+    )
+    _make_graded_jsonl(
+        dev_dir / "targeted_a2.graded.jsonl",
+        dev_run,
+        contexts,
+        "targeted_a2",
+        {iid: (idx < 3) for idx, iid in enumerate(item_ids)},
+        {iid: (idx >= 3) for idx, iid in enumerate(item_ids)},
+    )
+    _make_graded_jsonl(dev_dir / "ctrl_dir_a1.graded.jsonl", dev_run, contexts, "ctrl_dir_a1", base_correct, base_loop)
+    _make_graded_jsonl(dev_dir / "ctrl_col_a1.graded.jsonl", dev_run, contexts, "ctrl_col_a1", base_correct, base_loop)
+    for cid, ppl in (("base", 10.0), ("targeted_a1", 10.1), ("targeted_a2", 10.2), ("ctrl_dir_a1", 10.2), ("ctrl_col_a1", 10.3)):
+        _write_ppl_receipt(ppl_dir / f"{cid}.perplexity.json", clean_sha, ppl)
+
+    trial_receipt_path = tmp_path / "trial_candidates_receipt.json"
+    trial_receipt_path.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "trial_candidate_grid_receipt",
+            "repair_acceptance_validated": False,
+            "outcome": "materialized",
+            "target_family": "mlp_only",
+            "matrix_score_mode": "top_k_sum",
+            "exclude_cap_hit_from_clean": True,
+            "diagnostic_run_sha256": splits_rec.artifacts["diagnostic"].run_sha256,
+            "candidates": [
+                {"candidate_id": "targeted_a1", "arm": "targeted", "alpha": 1.0, "proposal_sha256": "1" * 64, "stored_delta_frobenius_norm": 0.50},
+                {"candidate_id": "ctrl_dir_a1", "arm": "random_direction_control", "alpha": 1.0, "proposal_sha256": "2" * 64, "stored_delta_frobenius_norm": 0.501, "control_metrics": {"total_relative_error": 0.002}},
+                {"candidate_id": "ctrl_col_a1", "arm": "random_column_control", "alpha": 1.08, "proposal_sha256": "3" * 64, "stored_delta_frobenius_norm": 0.499, "control_metrics": {"total_relative_error": 0.002}},
+                {"candidate_id": "targeted_a2", "arm": "targeted", "alpha": 2.0, "proposal_sha256": "4" * 64, "stored_delta_frobenius_norm": 1.00},
+                {"candidate_id": "ctrl_dir_a2", "arm": "random_direction_control", "alpha": 2.0, "proposal_sha256": "5" * 64, "stored_delta_frobenius_norm": 1.001, "control_metrics": {"total_relative_error": 0.001}},
+                {"candidate_id": "ctrl_col_a2", "arm": "random_column_control", "alpha": 2.12, "proposal_sha256": "6" * 64, "stored_delta_frobenius_norm": 0.999, "control_metrics": {"total_relative_error": 0.001}},
+            ],
+        })
+        + "\n",
+        encoding="utf-8",
+    )
+
+    sel_path = tmp_path / "selection.json"
+    sel_path.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "wp07_development_selection",
+            "artifact_sha256": "a" * 64,
+            "development_run_sha256": dev_art.run_sha256,
+            "outcome": "selected",
+            "selected_candidate_id": "targeted_a1",
+            "selected_alpha": 1.0,
+        }),
+        encoding="utf-8",
+    )
+
+    causal_json = tmp_path / "causal.json"
+    causal_report = compare_causal_controls(
+        dev_run_manifest_path=dev_art.run_path,
+        expected_dev_run_sha256=dev_art.run_sha256,
+        baseline_generations_path=base_jsonl,
+        baseline_candidate_id="base",
+        trial_receipt_path=trial_receipt_path,
+        dev_generations_dir=dev_dir,
+        expected_prompt_contexts_path=dev_art.prompts_path,
+        expected_prompt_contexts_sha256=dev_art.prompts_sha256,
+        selection_artifact_path=sel_path,
+        perplexity_dir=ppl_dir,
+        baseline_perplexity_path=ppl_dir / "base.perplexity.json",
+        expected_clean_run_sha256=clean_sha,
+        output_json_path=causal_json,
+    )
+    assert causal_report["focus_alpha"] == 1.0
+    assert causal_report["focus_candidate_id"] == "targeted_a1"
+    assert causal_report["overall_verdict"] == "targeted_outperforms_controls"
+    by_alpha = {g["alpha"]: g["verdict"] for g in causal_report["alpha_groups"]}
+    assert by_alpha == {1.0: "targeted_outperforms_controls", 2.0: "incomplete_controls"}
+
+    summary = summarize_wp07_discovery(
+        budget_contract_path=budget_json,
+        trial_receipt_path=trial_receipt_path,
+        causal_report_path=causal_json,
+        selection_artifact_path=sel_path,
+        output_json_path=tmp_path / "summary_sel_only.json",
+    )
+    assert summary["matrix_score_mode"] == "top_k_sum"
+    assert summary["exclude_cap_hit_from_clean"] is True
+    assert summary["controls_scope"] == "selected_only"
+    assert summary["causal_control_verdict"] == "targeted_outperforms_controls"

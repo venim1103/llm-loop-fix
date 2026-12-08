@@ -697,6 +697,9 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "stderr=subprocess.STDOUT" in all_source
     assert "subprocess.run(" not in all_source
     assert "TARGET_FAMILY" in all_source
+    assert "MATRIX_SCORE" in all_source
+    assert "EXCLUDE_CAP_HIT_CLEAN" in all_source
+    assert "CONTROLS_SCOPE" in all_source
     assert "EXCLUDE_RUN_MANIFESTS" in all_source
 
     # Verify runner script syntax, telemetry completion resume guard, runtime-label, Round-2 wiring, and confirm wiring.
@@ -709,6 +712,9 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "telemetry_is_completed" in runner_text
     assert "--runtime-label" in runner_text
     assert "--target-family" in runner_text
+    assert "--matrix-score" in runner_text
+    assert "--exclude-cap-hit-clean" in runner_text
+    assert "--controls-scope" in runner_text
     assert "--exclude-run-manifest" in runner_text
     assert "confirm-repair" in runner_text
     bash_check = subprocess.run(["bash", "-n", str(_RUNNER_SCRIPT)], capture_output=True, text=True, check=False)
@@ -718,6 +724,9 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     wp07_text = wp07_script.read_text(encoding="utf-8")
     assert "telemetry_is_completed" in wp07_text
     assert "--target-family" in wp07_text
+    assert "--matrix-score" in wp07_text
+    assert "--exclude-cap-hit-clean" in wp07_text
+    assert "--controls-scope" in wp07_text
     assert "--exclude-run-manifest" in wp07_text
     wp07_check = subprocess.run(["bash", "-n", str(wp07_script)], capture_output=True, text=True, check=False)
     assert wp07_check.returncode == 0, wp07_check.stderr

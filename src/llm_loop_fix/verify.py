@@ -16,6 +16,8 @@ import torch.nn.functional as F
 from .detector import LoopAnalysis, NoEditDiagnosis, RepetitionSpec, TokenTailSpec, detect_loop_onset, diagnose_generation_batch, observe_generation_health
 from .evaluation import InstructionRegistry, _validate_grading_batch, evaluate_generation_batch
 from .localize import (
+    MATRIX_SCORE_MODES,
+    MatrixScoreMode,
     TARGET_FAMILIES,
     TargetFamily,
     LocalizationReport,
@@ -1390,6 +1392,8 @@ def build_trial_candidate_grid(
     top_k_columns: int = 64,
     min_positive_columns: int | None = None,
     target_family: TargetFamily = "all",
+    matrix_score_mode: MatrixScoreMode = "all_pos_sum",
+    exclude_cap_hit_from_clean: bool = False,
     include_norm_matched_controls: bool = True,
     control_seed: int = 0,
     repetition_spec: RepetitionSpec | None = None,
@@ -1412,13 +1416,17 @@ def build_trial_candidate_grid(
         raise ValueError("Trial candidate grid requires an eval-mode model")
     if type(target_family) is not str or target_family not in TARGET_FAMILIES:
         raise ValueError(f"target_family must be one of {TARGET_FAMILIES}")
+    if type(matrix_score_mode) is not str or matrix_score_mode not in MATRIX_SCORE_MODES:
+        raise ValueError(f"matrix_score_mode must be one of {MATRIX_SCORE_MODES}")
     if (
         type(include_norm_matched_controls) is not bool
         or type(include_post_recovery_clean) is not bool
+        or type(exclude_cap_hit_from_clean) is not bool
         or type(rematerialize_missing_shards) is not bool
     ):
         raise ValueError(
-            "include_norm_matched_controls, include_post_recovery_clean, and rematerialize_missing_shards must be booleans"
+            "include_norm_matched_controls, include_post_recovery_clean, exclude_cap_hit_from_clean, "
+            "and rematerialize_missing_shards must be booleans"
         )
     if type(control_seed) is not int or control_seed < 0:
         raise ValueError("control_seed must be a nonnegative integer")
@@ -1480,6 +1488,8 @@ def build_trial_candidate_grid(
             "outcome": "abstained",
             "abstention_reason": reason,
             "target_family": target_family,
+            "matrix_score_mode": matrix_score_mode,
+            "exclude_cap_hit_from_clean": exclude_cap_hit_from_clean,
             "diagnostic_run_sha256": diagnostic_run.sha256,
             "diagnosis_reasons": list(diagnosis.reasons),
             "candidates": [],
@@ -1521,7 +1531,10 @@ def build_trial_candidate_grid(
         capture_budget=effective_probe_budget,
         include_post_recovery_clean=include_post_recovery_clean,
         balance_by=balance_by,
+        exclude_cap_hit_from_clean=exclude_cap_hit_from_clean,
     )
+    if not activations.residual_clean_sum or not activations.residual_loop_sum:
+        return _emit_abstained("insufficient_contrastive_spans")
     resolved_min_pos = top_k_columns if min_positive_columns is None else min_positive_columns
     localization = localize_loop_culprits(
         model,
@@ -1529,6 +1542,7 @@ def build_trial_candidate_grid(
         top_columns_per_matrix=top_k_columns,
         min_positive_columns=resolved_min_pos,
         target_family=target_family,
+        matrix_score_mode=matrix_score_mode,
     )
     if localization.abstained:
         return _emit_abstained(localization.abstention_reason or "localization_abstained")
@@ -1640,6 +1654,8 @@ def build_trial_candidate_grid(
         "repair_acceptance_validated": False,
         "outcome": "materialized",
         "target_family": target_family,
+        "matrix_score_mode": matrix_score_mode,
+        "exclude_cap_hit_from_clean": exclude_cap_hit_from_clean,
         "diagnostic_run_sha256": diagnostic_run.sha256,
         "baseline_sha256": baseline.sha256,
         "diagnosis_reasons": list(diagnosis.reasons),

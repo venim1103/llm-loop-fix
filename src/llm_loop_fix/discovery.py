@@ -39,6 +39,8 @@ CLEANUP_POLICIES = (
     "keep_all",
 )
 DISCOVERY_TARGET_FAMILIES = ("all", "mlp_only", "attn_only")
+DISCOVERY_MATRIX_SCORES = ("all_pos_sum", "top_k_sum")
+DISCOVERY_CONTROLS_SCOPES = ("all_alphas", "selected_only")
 _APPROX_CHECKPOINT_GIB = 1.6
 
 
@@ -98,6 +100,9 @@ class DiscoveryBudgetContract:
     max_disk_gib: float
     retention_dir: str
     target_family: Literal["all", "mlp_only", "attn_only"] = "all"
+    matrix_score_mode: Literal["all_pos_sum", "top_k_sum"] = "all_pos_sum"
+    exclude_cap_hit_from_clean: bool = False
+    controls_scope: Literal["all_alphas", "selected_only"] = "all_alphas"
     runtime_label: str | None = None
     repair_acceptance_validated: bool = False
     schema_version: int = 1
@@ -123,6 +128,9 @@ def write_wp07_budget_contract(
     top_k_matrices: int = 2,
     top_k_columns: int = 64,
     target_family: Literal["all", "mlp_only", "attn_only"] = "all",
+    matrix_score_mode: Literal["all_pos_sum", "top_k_sum"] = "all_pos_sum",
+    exclude_cap_hit_from_clean: bool = False,
+    controls_scope: Literal["all_alphas", "selected_only"] = "all_alphas",
     include_norm_matched_controls: bool = True,
     control_seed: int = 0,
     ngc_image: str | None = None,
@@ -148,6 +156,12 @@ def write_wp07_budget_contract(
         raise ValueError(f"cleanup_policy must be one of {CLEANUP_POLICIES}")
     if type(target_family) is not str or target_family not in DISCOVERY_TARGET_FAMILIES:
         raise ValueError(f"target_family must be one of {DISCOVERY_TARGET_FAMILIES}")
+    if type(matrix_score_mode) is not str or matrix_score_mode not in DISCOVERY_MATRIX_SCORES:
+        raise ValueError(f"matrix_score_mode must be one of {DISCOVERY_MATRIX_SCORES}")
+    if type(exclude_cap_hit_from_clean) is not bool:
+        raise ValueError("exclude_cap_hit_from_clean must be a boolean")
+    if type(controls_scope) is not str or controls_scope not in DISCOVERY_CONTROLS_SCOPES:
+        raise ValueError(f"controls_scope must be one of {DISCOVERY_CONTROLS_SCOPES}")
     if type(include_norm_matched_controls) is not bool:
         raise ValueError("include_norm_matched_controls must be a boolean")
     if type(top_k_matrices) is not int or top_k_matrices < 1:
@@ -262,6 +276,9 @@ def write_wp07_budget_contract(
         top_k_matrices=top_k_matrices,
         top_k_columns=top_k_columns,
         target_family=target_family,
+        matrix_score_mode=matrix_score_mode,
+        exclude_cap_hit_from_clean=exclude_cap_hit_from_clean,
+        controls_scope=controls_scope,
         include_norm_matched_controls=include_norm_matched_controls,
         control_seed=control_seed,
         planned_trial_arms=planned_trial_arms,
@@ -1059,6 +1076,13 @@ def summarize_wp07_discovery(
         "runtime_label": budget.get("runtime_label"),
         "runtime_admitted": admitted,
         "target_family": trial.get("target_family") or budget.get("target_family", "all"),
+        "matrix_score_mode": trial.get("matrix_score_mode") or budget.get("matrix_score_mode", "all_pos_sum"),
+        "exclude_cap_hit_from_clean": (
+            bool(trial["exclude_cap_hit_from_clean"])
+            if "exclude_cap_hit_from_clean" in trial
+            else bool(budget.get("exclude_cap_hit_from_clean", False))
+        ),
+        "controls_scope": budget.get("controls_scope", "all_alphas"),
         "localization_outcome": loc_outcome,
         "localization_abstention_reason": loc_abstain,
         "materialized_candidate_count": mat_count,

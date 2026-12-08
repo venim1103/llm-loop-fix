@@ -31,6 +31,9 @@ ALPHAS=${ALPHAS:-0.5,1.0,2.0}
 TOP_K_MATRICES=${TOP_K_MATRICES:-2}
 TOP_K_COLUMNS=${TOP_K_COLUMNS:-64}
 TARGET_FAMILY=${TARGET_FAMILY:-all}
+MATRIX_SCORE=${MATRIX_SCORE:-all_pos_sum}
+EXCLUDE_CAP_HIT_CLEAN=${EXCLUDE_CAP_HIT_CLEAN:-0}
+CONTROLS_SCOPE=${CONTROLS_SCOPE:-all_alphas}
 EXCLUDE_RUN_MANIFESTS=${EXCLUDE_RUN_MANIFESTS:-}
 CONTROL_SEED=${CONTROL_SEED:-0}
 INCLUDE_CONTROLS=${INCLUDE_CONTROLS:-1}
@@ -52,6 +55,30 @@ case "$TARGET_FAMILY" in
     all|mlp_only|attn_only) ;;
     *)
         printf 'ERROR: TARGET_FAMILY must be all, mlp_only, or attn_only (got %s)\n' "$TARGET_FAMILY" >&2
+        exit 2
+        ;;
+esac
+
+case "$MATRIX_SCORE" in
+    all_pos_sum|top_k_sum) ;;
+    *)
+        printf 'ERROR: MATRIX_SCORE must be all_pos_sum or top_k_sum (got %s)\n' "$MATRIX_SCORE" >&2
+        exit 2
+        ;;
+esac
+
+case "$EXCLUDE_CAP_HIT_CLEAN" in
+    0|1) ;;
+    *)
+        printf 'ERROR: EXCLUDE_CAP_HIT_CLEAN must be 0 or 1 (got %s)\n' "$EXCLUDE_CAP_HIT_CLEAN" >&2
+        exit 2
+        ;;
+esac
+
+case "$CONTROLS_SCOPE" in
+    all_alphas|selected_only) ;;
+    *)
+        printf 'ERROR: CONTROLS_SCOPE must be all_alphas or selected_only (got %s)\n' "$CONTROLS_SCOPE" >&2
         exit 2
         ;;
 esac
@@ -97,6 +124,9 @@ Environment variables:
   TOP_K_MATRICES            Culprit matrices to edit (default: 2)
   TOP_K_COLUMNS             Positive columns per matrix (default: 64)
   TARGET_FAMILY             Residual-writer family filter: all (default) | mlp_only | attn_only
+  MATRIX_SCORE              Matrix ranking rule: all_pos_sum (default) | top_k_sum
+  EXCLUDE_CAP_HIT_CLEAN     1 to exclude 32K cap-hit records from clean contrastive mean (default: 0)
+  CONTROLS_SCOPE            Causal control evaluation scope: all_alphas (default) | selected_only
   EXCLUDE_RUN_MANIFESTS     Optional comma-separated prior run.json paths to exclude from fresh splits
   INCLUDE_CONTROLS          1 to include norm-matched controls (default: 1), 0 to skip
   CLEANUP_POLICY            prune_controls_immediately (default), prune_after_select, or keep_all
@@ -597,6 +627,8 @@ stage_prepare() {
         --top-k-matrices "$TOP_K_MATRICES"
         --top-k-columns "$TOP_K_COLUMNS"
         --target-family "$TARGET_FAMILY"
+        --matrix-score "$MATRIX_SCORE"
+        --controls-scope "$CONTROLS_SCOPE"
         --control-seed "$CONTROL_SEED"
         --devcontainer-json "$profile"
         --gpu-memory-utilization "$GPU_MEM_UTIL"
@@ -605,6 +637,9 @@ stage_prepare() {
         --max-disk-gib "$MAX_DISK_GIB"
         --retention-dir "$RUN_DIR"
     )
+    if [[ "$EXCLUDE_CAP_HIT_CLEAN" == "1" ]]; then
+        budget_args+=(--exclude-cap-hit-clean)
+    fi
     if [[ "$INCLUDE_CONTROLS" != "1" ]]; then
         budget_args+=(--no-norm-matched-controls)
     fi
@@ -661,16 +696,20 @@ stage_localize() {
         --top-k-matrices "$TOP_K_MATRICES"
         --top-k-columns "$TOP_K_COLUMNS"
         --target-family "$TARGET_FAMILY"
+        --matrix-score "$MATRIX_SCORE"
         --control-seed "$CONTROL_SEED"
         --envelope profile
         --device "$LOCALIZE_DEVICE"
         --dev-generations-dir "$DEV_OUT_DIR"
     )
+    if [[ "$EXCLUDE_CAP_HIT_CLEAN" == "1" ]]; then
+        loc_args+=(--exclude-cap-hit-clean)
+    fi
     if [[ "$INCLUDE_CONTROLS" != "1" ]]; then
         loc_args+=(--no-norm-matched-controls)
     fi
-    printf '[WP07 Stage 1b] Running NGC localize-candidates (target_family=%s alphas=%s) -> %s\n' \
-        "$TARGET_FAMILY" "$ALPHAS" "$TRIAL_GRID_DIR"
+    printf '[WP07 Stage 1b] Running NGC localize-candidates (target_family=%s matrix_score=%s exclude_cap_hit_clean=%s alphas=%s) -> %s\n' \
+        "$TARGET_FAMILY" "$MATRIX_SCORE" "$EXCLUDE_CAP_HIT_CLEAN" "$ALPHAS" "$TRIAL_GRID_DIR"
     run_in_ngc "$BASE_MODEL_DIR" "${loc_args[@]}"
 
     local outcome
@@ -697,6 +736,7 @@ PY
 prune_single_arm() {
     local cand_id=$1
     local protect_id=${2:-}
+    local arm=${3:-targeted}
     local trial_dir="$TRIAL_GRID_DIR/trials/$cand_id"
     if [[ ! -d "$trial_dir" ]]; then
         return 0
@@ -704,13 +744,29 @@ prune_single_arm() {
     local prune_args=(
         prune-trial-checkpoint
         --trial-dir "$trial_dir"
-        --require-evidence "$DEV_OUT_DIR/${cand_id}.jsonl"
-        --require-evidence "$DEV_OUT_DIR/${cand_id}.telemetry.json"
-        --require-evidence "$DEV_OUT_DIR/${cand_id}.graded.jsonl"
-        --require-evidence "$DEV_OUT_DIR/${cand_id}.graded.summary.json"
     )
-    if [[ "$MEASURE_PPL" == "1" ]]; then
-        prune_args+=(--require-evidence "$PPL_OUT_DIR/${cand_id}.perplexity.json")
+    if [[ -s "$DEV_OUT_DIR/${cand_id}.graded.jsonl" ]]; then
+        prune_args+=(
+            --require-evidence "$DEV_OUT_DIR/${cand_id}.jsonl"
+            --require-evidence "$DEV_OUT_DIR/${cand_id}.telemetry.json"
+            --require-evidence "$DEV_OUT_DIR/${cand_id}.graded.jsonl"
+            --require-evidence "$DEV_OUT_DIR/${cand_id}.graded.summary.json"
+        )
+        if [[ "$MEASURE_PPL" == "1" ]]; then
+            prune_args+=(--require-evidence "$PPL_OUT_DIR/${cand_id}.perplexity.json")
+        fi
+    elif [[ "$CONTROLS_SCOPE" == "selected_only" && "$arm" != "targeted" ]]; then
+        prune_args+=(
+            --require-evidence "$SELECTION_JSON"
+            --require-evidence "$CAUSAL_JSON"
+        )
+    else
+        prune_args+=(
+            --require-evidence "$DEV_OUT_DIR/${cand_id}.jsonl"
+            --require-evidence "$DEV_OUT_DIR/${cand_id}.telemetry.json"
+            --require-evidence "$DEV_OUT_DIR/${cand_id}.graded.jsonl"
+            --require-evidence "$DEV_OUT_DIR/${cand_id}.graded.summary.json"
+        )
     fi
     if [[ -n "$protect_id" ]]; then
         prune_args+=(--protect-candidate-id "$protect_id")
@@ -746,6 +802,9 @@ stage_evaluate_dev() {
         [[ -z "$line" ]] && continue
         cand_id=${line%%|*}
         arm=${line#*|}
+        if [[ "$CONTROLS_SCOPE" == "selected_only" && "$arm" != "targeted" ]]; then
+            continue
+        fi
         ckpt_dir="$TRIAL_GRID_DIR/trials/$cand_id"
         if [[ ! -d "$ckpt_dir" ]]; then
             printf 'ERROR: Missing trial checkpoint directory for %s: %s\n' "$cand_id" "$ckpt_dir" >&2
@@ -755,7 +814,7 @@ stage_evaluate_dev() {
         measure_clean_ppl_for_model "$ckpt_dir" "$cand_id"
         if [[ "$CLEANUP_POLICY" == "prune_controls_immediately" && "$arm" != "targeted" ]]; then
             printf '[WP07 Stage 2] Pruning verified control trial shards: %s\n' "$cand_id"
-            prune_single_arm "$cand_id"
+            prune_single_arm "$cand_id" "" "$arm"
         fi
     done < <(list_trial_arms)
 }
@@ -817,6 +876,57 @@ stage_select() {
     printf '[WP07 Stage 3] Running WP07 select-development -> %s\n' "$SELECTION_JSON"
     run_cpu_cli "${sel_args[@]}"
 
+    local sel_outcome winner_id
+    sel_outcome=$(read_json_field "$SELECTION_JSON" "outcome")
+    winner_id=$(read_json_field "$SELECTION_JSON" "selected_candidate_id")
+
+    if [[ "$CONTROLS_SCOPE" == "selected_only" && "$INCLUDE_CONTROLS" == "1" && "$sel_outcome" == "selected" && -n "$winner_id" ]]; then
+        require_dir "BASE_MODEL_DIR" "$BASE_MODEL_DIR"
+        ensure_admitted
+        printf '[WP07 Stage 3] CONTROLS_SCOPE=selected_only -> evaluating norm-matched controls for winner=%s\n' "$winner_id"
+        local line cand_id arm ckpt_dir
+        while IFS= read -r line; do
+            [[ -z "$line" ]] && continue
+            cand_id=${line%%|*}
+            arm=${line#*|}
+            ckpt_dir="$TRIAL_GRID_DIR/trials/$cand_id"
+            if [[ ! -d "$ckpt_dir" ]]; then
+                printf 'ERROR: Missing trial checkpoint directory for %s: %s\n' "$cand_id" "$ckpt_dir" >&2
+                exit 1
+            fi
+            generate_and_grade_split "splits/development" "$dev_sha" "$dev_prompts_sha" "$ckpt_dir" "$cand_id" "dev"
+            measure_clean_ppl_for_model "$ckpt_dir" "$cand_id"
+            if [[ "$CLEANUP_POLICY" == "prune_controls_immediately" ]]; then
+                printf '[WP07 Stage 3] Pruning verified control trial shards: %s\n' "$cand_id"
+                prune_single_arm "$cand_id" "" "$arm"
+            fi
+        done < <("$CPU_PYTHON" - "$TRIAL_RECEIPT" "$winner_id" <<'PY'
+import json
+import sys
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    data = json.load(fh)
+winner_id = sys.argv[2]
+cands = data.get("candidates", [])
+winner_slug = winner_id.rsplit("_a", 1)[1] if "_a" in winner_id else None
+winner_alpha = None
+for cand in cands:
+    if cand.get("candidate_id") == winner_id:
+        winner_alpha = cand.get("alpha")
+        break
+for cand in cands:
+    if cand.get("arm") == "targeted":
+        continue
+    cid = str(cand.get("candidate_id", ""))
+    cand_slug = cid.rsplit("_a", 1)[1] if "_a" in cid else None
+    if winner_slug is not None and cand_slug is not None:
+        if cand_slug == winner_slug:
+            print(f"{cid}|{cand['arm']}")
+    elif winner_alpha is not None and cand.get("alpha") == winner_alpha:
+        print(f"{cid}|{cand['arm']}")
+PY
+)
+    fi
+
     local conf_sha_for_check
     conf_sha_for_check=$(read_json_field "$SPLITS_RECEIPT" "artifacts.confirmation.run_sha256")
     if [[ -f "$CONFIRMATION_JSON" ]] && ! confirmation_report_matches "$CONFIRMATION_JSON" "$SELECTION_JSON" "$dev_sha" "$conf_sha_for_check" "$clean_sha"; then
@@ -849,13 +959,12 @@ stage_select() {
     run_cpu_cli "${cmp_args[@]}"
 
     if [[ "$CLEANUP_POLICY" != "keep_all" ]]; then
-        local winner_id
-        winner_id=$(read_json_field "$SELECTION_JSON" "selected_candidate_id")
-        local line cand_id
+        local line cand_id arm
         while IFS= read -r line; do
             [[ -z "$line" ]] && continue
             cand_id=${line%%|*}
-            prune_single_arm "$cand_id" "$winner_id"
+            arm=${line#*|}
+            prune_single_arm "$cand_id" "$winner_id" "$arm"
         done < <(list_trial_arms)
     fi
 
@@ -954,11 +1063,12 @@ stage_prune() {
     if [[ -f "$SELECTION_JSON" ]] && ! confirmation_report_matches "$CONFIRMATION_JSON" "$SELECTION_JSON" "$b_dev_sha" "$b_conf_sha" "$b_clean_sha"; then
         protect_id=$(read_json_field "$SELECTION_JSON" "selected_candidate_id")
     fi
-    local line cand_id
+    local line cand_id arm
     while IFS= read -r line; do
         [[ -z "$line" ]] && continue
         cand_id=${line%%|*}
-        prune_single_arm "$cand_id" "$protect_id"
+        arm=${line#*|}
+        prune_single_arm "$cand_id" "$protect_id" "$arm"
     done < <(list_trial_arms)
     build_consolidated_summary
 }

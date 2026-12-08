@@ -32,6 +32,8 @@ from .records import (
 )
 from .discovery import (
     CLEANUP_POLICIES,
+    DISCOVERY_CONTROLS_SCOPES,
+    DISCOVERY_MATRIX_SCORES,
     DISCOVERY_TARGET_FAMILIES,
     assemble_development_candidates,
     compare_causal_controls,
@@ -453,6 +455,17 @@ def main() -> None:
         default="all",
         help="Residual-writer matrix family filter (all, mlp_only, or attn_only; default: all)",
     )
+    loc_cand.add_argument(
+        "--matrix-score",
+        choices=DISCOVERY_MATRIX_SCORES,
+        default="all_pos_sum",
+        help="Matrix ranking score: all_pos_sum (default) or top_k_sum (sum over edited top-K columns)",
+    )
+    loc_cand.add_argument(
+        "--exclude-cap-hit-clean",
+        action="store_true",
+        help="Exclude finish_reason=length non-exact cap-hits and post-span cap tails from clean activations",
+    )
     loc_cand.add_argument("--no-norm-matched-controls", action="store_true")
     loc_cand.add_argument("--control-seed", type=int, default=0)
     loc_cand.add_argument("--position-convention", choices=("observed_token", "predictive_next_token"), default="observed_token")
@@ -544,6 +557,23 @@ def main() -> None:
         choices=DISCOVERY_TARGET_FAMILIES,
         default="all",
         help="Residual-writer matrix family filter (all, mlp_only, or attn_only; default: all)",
+    )
+    disc_budget.add_argument(
+        "--matrix-score",
+        choices=DISCOVERY_MATRIX_SCORES,
+        default="all_pos_sum",
+        help="Matrix ranking score: all_pos_sum (default) or top_k_sum (sum over edited top-K columns)",
+    )
+    disc_budget.add_argument(
+        "--exclude-cap-hit-clean",
+        action="store_true",
+        help="Exclude finish_reason=length non-exact cap-hits and post-span cap tails from clean activations",
+    )
+    disc_budget.add_argument(
+        "--controls-scope",
+        choices=DISCOVERY_CONTROLS_SCOPES,
+        default="all_alphas",
+        help="Evaluate norm-matched controls across all_alphas (default) or selected_only (winning alpha only)",
     )
     disc_budget.add_argument("--no-norm-matched-controls", action="store_true")
     disc_budget.add_argument("--control-seed", type=int, default=0)
@@ -1055,6 +1085,8 @@ def main() -> None:
                 top_k_columns=args.top_k_columns,
                 min_positive_columns=args.min_positive_columns,
                 target_family=args.target_family,
+                matrix_score_mode=args.matrix_score,
+                exclude_cap_hit_from_clean=args.exclude_cap_hit_clean,
                 include_norm_matched_controls=not args.no_norm_matched_controls,
                 control_seed=args.control_seed,
                 position_convention=args.position_convention,
@@ -1243,6 +1275,9 @@ def main() -> None:
                 top_k_matrices=args.top_k_matrices,
                 top_k_columns=args.top_k_columns,
                 target_family=args.target_family,
+                matrix_score_mode=args.matrix_score,
+                exclude_cap_hit_from_clean=args.exclude_cap_hit_clean,
+                controls_scope=args.controls_scope,
                 include_norm_matched_controls=not args.no_norm_matched_controls,
                 control_seed=args.control_seed,
                 ngc_image=args.ngc_image,

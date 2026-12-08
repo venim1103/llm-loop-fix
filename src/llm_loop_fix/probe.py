@@ -483,6 +483,7 @@ def collect_recorded_contrastive_activations(
     capture_budget: ProbeCaptureBudget | None = None,
     include_post_recovery_clean: bool = False,
     balance_by: Literal["item", "sample"] = "item",
+    exclude_cap_hit_from_clean: bool = False,
 ) -> TrajectoryActivations:
     """Reduce declared recorded spans; optional work bounds do not authenticate a run.
 
@@ -492,6 +493,10 @@ def collect_recorded_contrastive_activations(
     ModuleList discovery). When `prompt_balanced=True`, `balance_by="item"` weights each
     contributing problem (`item_id`) equally across its samples; `include_post_recovery_clean=True`
     additionally includes non-overlapping clean spans occurring between or after loop spans.
+    When `exclude_cap_hit_from_clean=True`, `finish_reason=="length"` (cap-hit) trajectories
+    without exact repetition spans are excluded from `clean_slices` rather than polluting the
+    productive reference mean, and cap-hit trajectories with spans contribute only their
+    pre-onset prefix to `clean_slices`.
     """
     if type(convention) is not str or convention not in ("observed_token", "predictive_next_token"):
         raise ValueError("Recorded probe requires an explicit supported position convention")
@@ -499,6 +504,8 @@ def collect_recorded_contrastive_activations(
         raise ValueError("Recorded probe prompt_balanced flag must be boolean")
     if type(include_post_recovery_clean) is not bool:
         raise ValueError("Recorded probe include_post_recovery_clean flag must be boolean")
+    if type(exclude_cap_hit_from_clean) is not bool:
+        raise ValueError("Recorded probe exclude_cap_hit_from_clean flag must be boolean")
     if type(balance_by) is not str or balance_by not in ("item", "sample"):
         raise ValueError("Recorded probe balance_by must be 'item' or 'sample'")
     if capture_budget is not None and type(capture_budget) is not ProbeCaptureBudget:
@@ -558,10 +565,11 @@ def collect_recorded_contrastive_activations(
             raise ValueError("Probe capture budget token limit exceeded")
         gen_len = len(record.generated_token_ids)
         spans = record.health.repetition.spans
+        is_cap_hit = record.finish_reason == "length" or bool(record.health.cap_hit)
         if spans:
             ordered_spans = sorted(spans, key=lambda span: (span.start, span.end))
             clean_intervals: List[Tuple[int, int]] = []
-            if include_post_recovery_clean:
+            if include_post_recovery_clean and not (exclude_cap_hit_from_clean and is_cap_hit):
                 cursor = 0
                 for span in ordered_spans:
                     if span.start > cursor:
@@ -589,6 +597,9 @@ def collect_recorded_contrastive_activations(
                     convention=convention,
                 )) for span in ordered_spans
             )
+        elif exclude_cap_hit_from_clean and is_cap_hit:
+            # Ambiguous non-exact cap-hit trajectory: exclude from clean reference mean and skip forward pass.
+            continue
         else:
             c_start, c_end = generated_span_activation_bounds(
                 sequence_tokens=seq_len,

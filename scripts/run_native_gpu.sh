@@ -26,6 +26,9 @@ ALPHAS=${ALPHAS:-0.5,1.0,2.0}
 TOP_K_MATRICES=${TOP_K_MATRICES:-2}
 TOP_K_COLUMNS=${TOP_K_COLUMNS:-64}
 TARGET_FAMILY=${TARGET_FAMILY:-all}
+MATRIX_SCORE=${MATRIX_SCORE:-all_pos_sum}
+EXCLUDE_CAP_HIT_CLEAN=${EXCLUDE_CAP_HIT_CLEAN:-0}
+CONTROLS_SCOPE=${CONTROLS_SCOPE:-all_alphas}
 EXCLUDE_RUN_MANIFESTS=${EXCLUDE_RUN_MANIFESTS:-}
 INCLUDE_CONTROLS=${INCLUDE_CONTROLS:-1}
 CONTROL_SEED=${CONTROL_SEED:-0}
@@ -59,6 +62,9 @@ Environment variables:
   DIAG_COUNT / DEV_COUNT / CONF_COUNT  Discovery train-split sizes (default: 16/16/16)
   SAMPLES_PER_ITEM          Samples per problem (default: 2)
   TARGET_FAMILY             Residual-writer family filter: all (default) | mlp_only | attn_only
+  MATRIX_SCORE              Matrix ranking rule: all_pos_sum (default) | top_k_sum
+  EXCLUDE_CAP_HIT_CLEAN     1 to exclude 32K cap-hit records from clean contrastive mean (default: 0)
+  CONTROLS_SCOPE            Causal control evaluation scope: all_alphas (default) | selected_only
   EXCLUDE_RUN_MANIFESTS     Optional comma-separated prior run.json paths to exclude from fresh splits
   CLEANUP_POLICY            prune_controls_immediately (default) | prune_after_select | keep_all
   GPU_MEM_UTIL              vLLM gpu_memory_utilization (default: 0.80)
@@ -83,6 +89,30 @@ case "$TARGET_FAMILY" in
     all|mlp_only|attn_only) ;;
     *)
         printf 'ERROR: TARGET_FAMILY must be all, mlp_only, or attn_only (got %s)\n' "$TARGET_FAMILY" >&2
+        exit 2
+        ;;
+esac
+
+case "$MATRIX_SCORE" in
+    all_pos_sum|top_k_sum) ;;
+    *)
+        printf 'ERROR: MATRIX_SCORE must be all_pos_sum or top_k_sum (got %s)\n' "$MATRIX_SCORE" >&2
+        exit 2
+        ;;
+esac
+
+case "$EXCLUDE_CAP_HIT_CLEAN" in
+    0|1) ;;
+    *)
+        printf 'ERROR: EXCLUDE_CAP_HIT_CLEAN must be 0 or 1 (got %s)\n' "$EXCLUDE_CAP_HIT_CLEAN" >&2
+        exit 2
+        ;;
+esac
+
+case "$CONTROLS_SCOPE" in
+    all_alphas|selected_only) ;;
+    *)
+        printf 'ERROR: CONTROLS_SCOPE must be all_alphas or selected_only (got %s)\n' "$CONTROLS_SCOPE" >&2
         exit 2
         ;;
 esac
@@ -961,11 +991,16 @@ stage_discovery() {
         --top-k-matrices "$TOP_K_MATRICES"
         --top-k-columns "$TOP_K_COLUMNS"
         --target-family "$TARGET_FAMILY"
+        --matrix-score "$MATRIX_SCORE"
+        --controls-scope "$CONTROLS_SCOPE"
         --control-seed "$CONTROL_SEED"
         --cleanup-policy "$CLEANUP_POLICY"
         --gpu-target "$MODE"
         --retention-dir "$RUN_DIR"
     )
+    if [[ "$EXCLUDE_CAP_HIT_CLEAN" == "1" ]]; then
+        bud_args+=(--exclude-cap-hit-clean)
+    fi
     if [[ "$INCLUDE_CONTROLS" != "1" ]]; then
         bud_args+=(--no-norm-matched-controls)
     fi
@@ -999,11 +1034,15 @@ stage_discovery() {
         --top-k-matrices "$TOP_K_MATRICES"
         --top-k-columns "$TOP_K_COLUMNS"
         --target-family "$TARGET_FAMILY"
+        --matrix-score "$MATRIX_SCORE"
         --control-seed "$CONTROL_SEED"
         --envelope profile
         --device "$EFFECTIVE_DEVICE"
         --dev-generations-dir "$dev_dir"
     )
+    if [[ "$EXCLUDE_CAP_HIT_CLEAN" == "1" ]]; then
+        loc_args+=(--exclude-cap-hit-clean)
+    fi
     if [[ "$INCLUDE_CONTROLS" != "1" ]]; then
         loc_args+=(--no-norm-matched-controls)
     fi
@@ -1012,8 +1051,8 @@ stage_discovery() {
             printf '[Native] Removing incomplete trial staging directory before retry: %s\n' "$trial_dir/trials"
             rm -rf "$trial_dir/trials"
         fi
-        printf '[Native] localize-candidates device=%s target_family=%s alphas=%s -> %s\n' \
-            "$EFFECTIVE_DEVICE" "$TARGET_FAMILY" "$ALPHAS" "$trial_dir"
+        printf '[Native] localize-candidates device=%s target_family=%s matrix_score=%s exclude_cap_hit_clean=%s alphas=%s -> %s\n' \
+            "$EFFECTIVE_DEVICE" "$TARGET_FAMILY" "$MATRIX_SCORE" "$EXCLUDE_CAP_HIT_CLEAN" "$ALPHAS" "$trial_dir"
         HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${loc_args[@]}" >/dev/null
         stage_mirror
     fi
@@ -1050,6 +1089,9 @@ stage_discovery() {
         [[ -z "$line" ]] && continue
         cand_id=${line%%|*}
         arm=${line#*|}
+        if [[ "$CONTROLS_SCOPE" == "selected_only" && "$arm" != "targeted" ]]; then
+            continue
+        fi
         ckpt_dir="$trial_dir/trials/$cand_id"
         local need_shards=0
         if [[ ! -s "$dev_dir/${cand_id}.jsonl" ]] || ! telemetry_is_completed "$dev_dir/${cand_id}.telemetry.json" "$dev_sha" "$cand_id" "$dev_dir/${cand_id}.jsonl"; then
@@ -1149,11 +1191,89 @@ PY
 
     run_cli "${asm_args[@]}" >/dev/null
     run_cli "${sel_args[@]}" >/dev/null
-    run_cli "${cmp_args[@]}" >/dev/null
 
     local sel_outcome winner_id
     sel_outcome=$(read_json_field "$sel_json" "outcome")
     winner_id=$(read_json_field "$sel_json" "selected_candidate_id")
+
+    if [[ "$CONTROLS_SCOPE" == "selected_only" && "$INCLUDE_CONTROLS" == "1" && "$sel_outcome" == "selected" && -n "$winner_id" ]]; then
+        printf '[Native] CONTROLS_SCOPE=selected_only -> evaluating norm-matched controls for winner=%s\n' "$winner_id"
+        while IFS= read -r line; do
+            [[ -z "$line" ]] && continue
+            cand_id=${line%%|*}
+            arm=${line#*|}
+            ckpt_dir="$trial_dir/trials/$cand_id"
+            local need_ctrl_shards=0
+            if [[ ! -s "$dev_dir/${cand_id}.jsonl" ]] || ! telemetry_is_completed "$dev_dir/${cand_id}.telemetry.json" "$dev_sha" "$cand_id" "$dev_dir/${cand_id}.jsonl"; then
+                need_ctrl_shards=1
+            fi
+            if [[ "$MEASURE_PPL" == "1" ]] && ! perplexity_cache_matches "$ppl_dir/${cand_id}.perplexity.json" "$clean_sha"; then
+                need_ctrl_shards=1
+            fi
+            if [[ "$need_ctrl_shards" == "1" ]] && ! trial_dir_has_shards "$ckpt_dir"; then
+                if [[ "$rematerialized_shards" == "0" ]]; then
+                    printf '[Native] Restoring missing local trial .safetensors shards after Drive hydrate -> %s\n' "$trial_dir"
+                    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${loc_args[@]}" --rematerialize-missing-shards >/dev/null
+                    rematerialized_shards=1
+                fi
+            fi
+            generate_and_grade "$splits_dir/development/run.json" "$dev_sha" "$splits_dir/development/prompts.json" "$dev_prompts_sha" "$ckpt_dir" "$cand_id" "$dev_dir"
+            if [[ "$MEASURE_PPL" == "1" ]] && ! perplexity_cache_matches "$ppl_dir/${cand_id}.perplexity.json" "$clean_sha"; then
+                HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli measure-perplexity \
+                    --run-manifest "$clean_dir/run.json" \
+                    --expected-run-sha256 "$clean_sha" \
+                    --expected-prompt-contexts "$clean_dir/prompts.json" \
+                    --expected-prompt-contexts-sha256 "$clean_prompts_sha" \
+                    --model "$ckpt_dir" \
+                    --envelope profile \
+                    --device "$EFFECTIVE_DEVICE" \
+                    --output-json "$ppl_dir/${cand_id}.perplexity.json" >/dev/null
+            fi
+            if [[ "$CLEANUP_POLICY" == "prune_controls_immediately" ]]; then
+                local ctrl_prune_args=(
+                    prune-trial-checkpoint
+                    --trial-dir "$ckpt_dir"
+                    --require-evidence "$dev_dir/${cand_id}.jsonl"
+                    --require-evidence "$dev_dir/${cand_id}.telemetry.json"
+                    --require-evidence "$dev_dir/${cand_id}.graded.jsonl"
+                    --require-evidence "$dev_dir/${cand_id}.graded.summary.json"
+                )
+                if [[ "$MEASURE_PPL" == "1" ]]; then
+                    ctrl_prune_args+=(--require-evidence "$ppl_dir/${cand_id}.perplexity.json")
+                fi
+                run_cli "${ctrl_prune_args[@]}" >/dev/null
+            fi
+            stage_mirror
+        done < <("$PYTHON_BIN" - "$trial_rec" "$winner_id" <<'PY'
+import json
+import sys
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    data = json.load(fh)
+winner_id = sys.argv[2]
+cands = data.get("candidates", [])
+winner_slug = winner_id.rsplit("_a", 1)[1] if "_a" in winner_id else None
+winner_alpha = None
+for cand in cands:
+    if cand.get("candidate_id") == winner_id:
+        winner_alpha = cand.get("alpha")
+        break
+for cand in cands:
+    if cand.get("arm") == "targeted":
+        continue
+    cid = str(cand.get("candidate_id", ""))
+    cand_slug = cid.rsplit("_a", 1)[1] if "_a" in cid else None
+    if winner_slug is not None and cand_slug is not None:
+        if cand_slug == winner_slug:
+            print(f"{cid}|{cand['arm']}")
+    elif winner_alpha is not None and cand.get("alpha") == winner_alpha:
+        print(f"{cid}|{cand['arm']}")
+PY
+)
+    elif [[ "$CONTROLS_SCOPE" == "selected_only" ]]; then
+        printf '[Native] CONTROLS_SCOPE=selected_only -> dev selection outcome=%s; skipping control arms.\n' "$sel_outcome"
+    fi
+
+    run_cli "${cmp_args[@]}" >/dev/null
 
     if [[ -f "$conf_json" ]] && ! confirmation_report_matches "$conf_json" "$sel_json" "$dev_sha" "$conf_sha" "$clean_sha"; then
         rm -f "$conf_json"
@@ -1163,17 +1283,34 @@ PY
         while IFS= read -r line; do
             [[ -z "$line" ]] && continue
             cand_id=${line%%|*}
+            arm=${line#*|}
             ckpt_dir="$trial_dir/trials/$cand_id"
             local prune_args=(
                 prune-trial-checkpoint
                 --trial-dir "$ckpt_dir"
-                --require-evidence "$dev_dir/${cand_id}.jsonl"
-                --require-evidence "$dev_dir/${cand_id}.telemetry.json"
-                --require-evidence "$dev_dir/${cand_id}.graded.jsonl"
-                --require-evidence "$dev_dir/${cand_id}.graded.summary.json"
             )
-            if [[ "$MEASURE_PPL" == "1" ]]; then
-                prune_args+=(--require-evidence "$ppl_dir/${cand_id}.perplexity.json")
+            if [[ -s "$dev_dir/${cand_id}.graded.jsonl" ]]; then
+                prune_args+=(
+                    --require-evidence "$dev_dir/${cand_id}.jsonl"
+                    --require-evidence "$dev_dir/${cand_id}.telemetry.json"
+                    --require-evidence "$dev_dir/${cand_id}.graded.jsonl"
+                    --require-evidence "$dev_dir/${cand_id}.graded.summary.json"
+                )
+                if [[ "$MEASURE_PPL" == "1" ]]; then
+                    prune_args+=(--require-evidence "$ppl_dir/${cand_id}.perplexity.json")
+                fi
+            elif [[ "$CONTROLS_SCOPE" == "selected_only" && "$arm" != "targeted" ]]; then
+                prune_args+=(
+                    --require-evidence "$sel_json"
+                    --require-evidence "$causal_json"
+                )
+            else
+                prune_args+=(
+                    --require-evidence "$dev_dir/${cand_id}.jsonl"
+                    --require-evidence "$dev_dir/${cand_id}.telemetry.json"
+                    --require-evidence "$dev_dir/${cand_id}.graded.jsonl"
+                    --require-evidence "$dev_dir/${cand_id}.graded.summary.json"
+                )
             fi
             if [[ -n "$winner_id" ]]; then
                 prune_args+=(--protect-candidate-id "$winner_id")

@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 
 TARGET_FAMILIES: tuple[str, ...] = ("all", "mlp_only", "attn_only")
 TargetFamily = Literal["all", "mlp_only", "attn_only"]
+MATRIX_SCORE_MODES: tuple[str, ...] = ("all_pos_sum", "top_k_sum")
+MatrixScoreMode = Literal["all_pos_sum", "top_k_sum"]
 
 
 def _module_matches_target_family(module_name: str, target_family: str) -> bool:
@@ -71,12 +73,14 @@ class LocalizationReport:
     abstained: bool = False
     abstention_reason: Optional[str] = None
     target_family: str = "all"
+    matrix_score_mode: str = "all_pos_sum"
 
     def to_summary_dict(self, top_k: int = 5) -> dict:
         """Serialize a lightweight diagnostic summary suitable for JSON or LLM inspection."""
         summary: dict = {
             "estimator": self.estimator,
             "target_family": self.target_family,
+            "matrix_score_mode": self.matrix_score_mode,
             "abstained": self.abstained,
             "layer_separation_norms": {
                 str(k): round(v, 4) for k, v in self.layer_separation_norms.items()
@@ -166,6 +170,7 @@ def localize_loop_culprits(
     min_direction_norm: float = 1e-8,
     min_positive_columns: int = 1,
     target_family: TargetFamily = "all",
+    matrix_score_mode: MatrixScoreMode = "all_pos_sum",
 ) -> LocalizationReport:
     """Compute per-layer repetition unit vectors `u` and rank output matrices by signed loop contribution."""
     if type(top_columns_per_matrix) is not int or top_columns_per_matrix < 1:
@@ -178,6 +183,8 @@ def localize_loop_culprits(
         raise ValueError("min_positive_columns must be a positive integer")
     if type(target_family) is not str or target_family not in TARGET_FAMILIES:
         raise ValueError(f"target_family must be one of {TARGET_FAMILIES}")
+    if type(matrix_score_mode) is not str or matrix_score_mode not in MATRIX_SCORE_MODES:
+        raise ValueError(f"matrix_score_mode must be one of {MATRIX_SCORE_MODES}")
 
     norm_threshold = max(1e-8, float(min_direction_norm))
     layer_directions: Dict[int, torch.Tensor] = {}
@@ -215,6 +222,7 @@ def localize_loop_culprits(
             abstained=True,
             abstention_reason="negligible_direction_norm",
             target_family=target_family,
+            matrix_score_mode=matrix_score_mode,
         )
 
     proj_modules = {
@@ -231,6 +239,7 @@ def localize_loop_culprits(
             abstained=True,
             abstention_reason="no_matching_target_family_modules",
             target_family=target_family,
+            matrix_score_mode=matrix_score_mode,
         )
     culprits: List[CulpritMatrix] = []
 
@@ -286,7 +295,14 @@ def localize_loop_culprits(
         top_vals, rel_idxs = torch.topk(pos_scores, k=k)
         top_idxs = pos_indices[rel_idxs]
 
-        combined = float(pos_scores.sum().item()) if estimator == "signed_writer" else static_score
+        if estimator == "signed_writer":
+            combined = (
+                float(top_vals.sum().item())
+                if matrix_score_mode == "top_k_sum"
+                else float(pos_scores.sum().item())
+            )
+        else:
+            combined = static_score
         if not math.isfinite(combined):
             raise ValueError(f"Nonfinite writer score for {name}")
         culprits.append(
@@ -313,6 +329,7 @@ def localize_loop_culprits(
             abstained=True,
             abstention_reason="no_positive_writer_columns",
             target_family=target_family,
+            matrix_score_mode=matrix_score_mode,
         )
 
     culprits.sort(key=lambda c: c.combined_score, reverse=True)
@@ -324,6 +341,7 @@ def localize_loop_culprits(
         abstained=False,
         abstention_reason=None,
         target_family=target_family,
+        matrix_score_mode=matrix_score_mode,
     )
 
 
