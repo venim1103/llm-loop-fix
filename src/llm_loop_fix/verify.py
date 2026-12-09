@@ -16,6 +16,8 @@ import torch.nn.functional as F
 from .detector import LoopAnalysis, NoEditDiagnosis, RepetitionSpec, TokenTailSpec, detect_loop_onset, diagnose_generation_batch, observe_generation_health
 from .evaluation import InstructionRegistry, _validate_grading_batch, evaluate_generation_batch
 from .localize import (
+    COLUMN_SCORE_MODES,
+    ColumnScoreMode,
     MATRIX_SCORE_MODES,
     MatrixScoreMode,
     TARGET_FAMILIES,
@@ -26,7 +28,7 @@ from .localize import (
     localize_loop_culprits,
 )
 from .patch import ModelBaseline, PatchBudget, PatchConfig, PatchProposal, PatchResult, RestorationError, _tensor_sha256, _validate_patch_config, apply_patch_proposal, apply_surgical_patch, capture_model_baseline, freeze_patch_proposal, restore_weights
-from .probe import ProbeCaptureBudget, collect_recorded_contrastive_activations, find_output_projections
+from .probe import CONTRASTIVE_MODES, ContrastiveMode, ProbeCaptureBudget, collect_recorded_contrastive_activations, find_output_projections
 from .records import BatchLimits, EvaluationRunIdentity, GenerationRecord, pair_generation_records, record_to_json
 from .selection import (
     CandidateSelectionSpec,
@@ -1393,6 +1395,9 @@ def build_trial_candidate_grid(
     min_positive_columns: int | None = None,
     target_family: TargetFamily = "all",
     matrix_score_mode: MatrixScoreMode = "all_pos_sum",
+    column_score_mode: ColumnScoreMode = "contrastive_delta",
+    contrastive_mode: ContrastiveMode = "pooled",
+    onset_window: int = 512,
     exclude_cap_hit_from_clean: bool = False,
     include_norm_matched_controls: bool = True,
     control_seed: int = 0,
@@ -1418,6 +1423,12 @@ def build_trial_candidate_grid(
         raise ValueError(f"target_family must be one of {TARGET_FAMILIES}")
     if type(matrix_score_mode) is not str or matrix_score_mode not in MATRIX_SCORE_MODES:
         raise ValueError(f"matrix_score_mode must be one of {MATRIX_SCORE_MODES}")
+    if type(column_score_mode) is not str or column_score_mode not in COLUMN_SCORE_MODES:
+        raise ValueError(f"column_score_mode must be one of {COLUMN_SCORE_MODES}")
+    if type(contrastive_mode) is not str or contrastive_mode not in CONTRASTIVE_MODES:
+        raise ValueError(f"contrastive_mode must be one of {CONTRASTIVE_MODES}")
+    if type(onset_window) is not int or onset_window < 1:
+        raise ValueError("onset_window must be a positive integer")
     if (
         type(include_norm_matched_controls) is not bool
         or type(include_post_recovery_clean) is not bool
@@ -1489,6 +1500,9 @@ def build_trial_candidate_grid(
             "abstention_reason": reason,
             "target_family": target_family,
             "matrix_score_mode": matrix_score_mode,
+            "column_score_mode": column_score_mode,
+            "contrastive_mode": contrastive_mode,
+            "onset_window": onset_window,
             "exclude_cap_hit_from_clean": exclude_cap_hit_from_clean,
             "diagnostic_run_sha256": diagnostic_run.sha256,
             "diagnosis_reasons": list(diagnosis.reasons),
@@ -1508,7 +1522,7 @@ def build_trial_candidate_grid(
         return _emit_abstained("baseline_repetition_unavailable")
     if "literal_repetition_observed" not in diagnosis.reasons:
         return _emit_abstained("no_literal_repetition")
-    if all(obs.spans for obs in observations if obs is not None):
+    if contrastive_mode == "pooled" and all(obs.spans for obs in observations if obs is not None):
         return _emit_abstained("no_nonrepetitive_trajectory")
 
     max_seq_len = max(len(r.prompt_token_ids) + len(r.generated_token_ids) for r in observed_records)
@@ -1532,6 +1546,8 @@ def build_trial_candidate_grid(
         include_post_recovery_clean=include_post_recovery_clean,
         balance_by=balance_by,
         exclude_cap_hit_from_clean=exclude_cap_hit_from_clean,
+        contrastive_mode=contrastive_mode,
+        onset_window=onset_window,
     )
     if not activations.residual_clean_sum or not activations.residual_loop_sum:
         return _emit_abstained("insufficient_contrastive_spans")
@@ -1543,6 +1559,7 @@ def build_trial_candidate_grid(
         min_positive_columns=resolved_min_pos,
         target_family=target_family,
         matrix_score_mode=matrix_score_mode,
+        column_score_mode=column_score_mode,
     )
     if localization.abstained:
         return _emit_abstained(localization.abstention_reason or "localization_abstained")
@@ -1655,6 +1672,9 @@ def build_trial_candidate_grid(
         "outcome": "materialized",
         "target_family": target_family,
         "matrix_score_mode": matrix_score_mode,
+        "column_score_mode": column_score_mode,
+        "contrastive_mode": contrastive_mode,
+        "onset_window": onset_window,
         "exclude_cap_hit_from_clean": exclude_cap_hit_from_clean,
         "diagnostic_run_sha256": diagnostic_run.sha256,
         "baseline_sha256": baseline.sha256,

@@ -698,11 +698,14 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "subprocess.run(" not in all_source
     assert "TARGET_FAMILY" in all_source
     assert "MATRIX_SCORE" in all_source
+    assert 'COLUMN_SCORE = "loop_excess"' in all_source
+    assert 'CONTRASTIVE_MODE = "paired_onset"' in all_source
+    assert "ONSET_WINDOW" in all_source
     assert "EXCLUDE_CAP_HIT_CLEAN = False" in all_source
     assert "CONTROLS_SCOPE" in all_source
     assert "EXCLUDE_RUN_MANIFESTS" in all_source
 
-    # Verify runner script syntax, telemetry completion resume guard, runtime-label, Round-2 wiring, and confirm wiring.
+    # Verify runner script syntax, telemetry completion resume guard, runtime-label, Round-2/3 wiring, and confirm wiring.
     assert _RUNNER_SCRIPT.is_file()
     runner_text = _RUNNER_SCRIPT.read_text(encoding="utf-8")
     assert "stage-wp01" in runner_text
@@ -713,6 +716,9 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "--runtime-label" in runner_text
     assert "--target-family" in runner_text
     assert "--matrix-score" in runner_text
+    assert "--column-score" in runner_text
+    assert "--contrastive-mode" in runner_text
+    assert "--onset-window" in runner_text
     assert "--exclude-cap-hit-clean" in runner_text
     assert "--controls-scope" in runner_text
     assert "--exclude-run-manifest" in runner_text
@@ -726,6 +732,9 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "telemetry_is_completed" in wp07_text
     assert "--target-family" in wp07_text
     assert "--matrix-score" in wp07_text
+    assert "--column-score" in wp07_text
+    assert "--contrastive-mode" in wp07_text
+    assert "--onset-window" in wp07_text
     assert "--exclude-cap-hit-clean" in wp07_text
     assert "--controls-scope" in wp07_text
     assert "--exclude-run-manifest" in wp07_text

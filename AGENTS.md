@@ -284,13 +284,18 @@ force-push. A blocked push does not invalidate local work or authorize expansion
       (`1.031× / 1.068× / 1.163×`), and more than doubling literal loops on dev
       (`21.9% -> 50.0% / 53.1% / 56.2%`; accuracy `18.75% -> 12.5% / 21.9% / 21.9%`).
       `CONTROLS_SCOPE=selected_only` skipped all 6 controls cleanly on `no_patch`.
+    - **Round 2b (`qwen35_0.8b_runs_r2b_v35`, code `0c711ef`, `5` arms in `6,180.4 s` / `1.72 h`, `development_no_patch`, [wp07-round2b-live-l4-evidence-20261208.json][r2b-evidence]):** reverting `exclude_cap_hit_from_clean=False` cut separation norms `40%`, cut PPL degradation `4×` (`1.005× / 1.017× / 1.042×`), and lifted `targeted_a1` to `+9.38 pp` (`+4/-1`, missed only on 1 cap-hit usable regression), but `a2`/`a4` still degraded on `layers.19.mlp + layers.23.mlp` (loops `12 -> 18`), exposing the clean-protective "anti-loop brake" sign trap (`s_j * m_clean < 0`) in `contrastive_delta`.
 - **Active state:** keep `export_validated_checkpoint` and CLI `run` disabled.
-  Colab notebook default reverted to `EXCLUDE_CAP_HIT_CLEAN = False` (flag
-  retained for ablations) and `run_native_gpu.sh` telemetry aggregation fixed
-  for `development_no_patch` runs. Next clean ablation: `EXCLUDE_CAP_HIT_CLEAN=False`
-  with `TARGET_FAMILY=mlp_only`, `MATRIX_SCORE=top_k_sum`, `CONTROLS_SCOPE=selected_only`,
-  reusing the completed `vllm@0.35.0` `diag/base` + `dev/base` checkpoints on the
-  untouched fresh 32-item confirmation holdout. The [advisory pilot][harness-pilot]
+  Implemented and tested two mechanistic upgrades for Round 3:
+  1. `--contrastive-mode paired_onset` (`--onset-window 512`) in `probe.py`
+     (within-trajectory matched pre/post-onset windows, cancelling length &
+     problem drift and truncating forward passes at `onset + w`).
+  2. `--column-score loop_excess` in `localize.py` (`s_j * m_loop - |s_j * m_clean|`,
+     eliminating anti-loop brake columns whose removal induces new loops).
+  Colab notebook defaults updated for Round 3 (`CONTRASTIVE_MODE=paired_onset`,
+  `COLUMN_SCORE=loop_excess`, `MATRIX_SCORE=top_k_sum`, `TARGET_FAMILY=all`,
+  `CONTROLS_SCOPE=selected_only`, `EXCLUDE_CAP_HIT_CLEAN=False`) on the
+  still-untouched fresh 32-item confirmation holdout. The [advisory pilot][harness-pilot]
   remains fixture-tested only; instruction-level controls still apply.
 - **Decoupled external blockers:** MATH-500 (**WP02b**) and IFEval (**WP02c**)
   remain blocked on third-party dataset/NLP resource rights and do not block
@@ -311,6 +316,7 @@ force-push. A blocked push does not invalidate local work or authorize expansion
 [queue]: docs/PLAN.md#4-immediate-implementation-queue
 [live-evidence]: docs/wp02a-wp07-live-l4-evidence-20261206.json
 [r2-evidence]: docs/wp07-round2-live-l4-evidence-20261208.json
+[r2b-evidence]: docs/wp07-round2b-live-l4-evidence-20261208.json
 [harness-pilot]: docs/PLAN.md#outcome-checkpoint-hook-pilot
 [review]: docs/REVIEW.md
 [deep-review]: docs/REVIEW.md#10-deep-project-and-architecture-review-2026-12-04

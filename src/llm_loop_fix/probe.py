@@ -471,6 +471,10 @@ def collect_contrastive_activations(
     return stats, analyses
 
 
+CONTRASTIVE_MODES: Tuple[str, ...] = ("pooled", "paired_onset")
+ContrastiveMode = Literal["pooled", "paired_onset"]
+
+
 @torch.no_grad()
 def collect_recorded_contrastive_activations(
     model: nn.Module,
@@ -484,6 +488,8 @@ def collect_recorded_contrastive_activations(
     include_post_recovery_clean: bool = False,
     balance_by: Literal["item", "sample"] = "item",
     exclude_cap_hit_from_clean: bool = False,
+    contrastive_mode: ContrastiveMode = "pooled",
+    onset_window: int = 512,
 ) -> TrajectoryActivations:
     """Reduce declared recorded spans; optional work bounds do not authenticate a run.
 
@@ -497,6 +503,11 @@ def collect_recorded_contrastive_activations(
     without exact repetition spans are excluded from `clean_slices` rather than polluting the
     productive reference mean, and cap-hit trajectories with spans contribute only their
     pre-onset prefix to `clean_slices`.
+    When `contrastive_mode="paired_onset"`, only looping trajectories with a non-empty pre-onset
+    prefix (`onset > 0`) are probed, pairing equal-length adjacent windows `[onset - w, onset)`
+    (productive pre-onset) against `[onset, onset + w)` (post-onset loop) where
+    `w = min(onset_window, onset, first_span_len)`, cancelling problem-content and
+    sequence-position drift by construction and truncating the forward pass at `onset + w`.
     """
     if type(convention) is not str or convention not in ("observed_token", "predictive_next_token"):
         raise ValueError("Recorded probe requires an explicit supported position convention")
@@ -508,6 +519,10 @@ def collect_recorded_contrastive_activations(
         raise ValueError("Recorded probe exclude_cap_hit_from_clean flag must be boolean")
     if type(balance_by) is not str or balance_by not in ("item", "sample"):
         raise ValueError("Recorded probe balance_by must be 'item' or 'sample'")
+    if type(contrastive_mode) is not str or contrastive_mode not in CONTRASTIVE_MODES:
+        raise ValueError(f"Recorded probe contrastive_mode must be one of {CONTRASTIVE_MODES}")
+    if type(onset_window) is not int or onset_window < 1:
+        raise ValueError("Recorded probe onset_window must be a positive integer")
     if capture_budget is not None and type(capture_budget) is not ProbeCaptureBudget:
         raise ValueError("Probe capture budget requires a frozen ProbeCaptureBudget")
     if type(records) not in (list, tuple) or not records or any(not isinstance(r, GenerationRecord) for r in records):
@@ -557,14 +572,50 @@ def collect_recorded_contrastive_activations(
         if repetition_spec is not None and repetition_spec != record.health.repetition.spec_sha256:
             raise ValueError("Recorded probe repetition specification identity must match")
         repetition_spec = record.health.repetition.spec_sha256
-        seq_len = record.prompt_tokens + len(record.generated_token_ids)
+        gen_len = len(record.generated_token_ids)
+        spans = record.health.repetition.spans
+
+        if contrastive_mode == "paired_onset":
+            if not spans:
+                continue
+            ordered_spans = sorted(spans, key=lambda span: (span.start, span.end))
+            first_span = ordered_spans[0]
+            onset = first_span.start
+            span_len = first_span.end - onset
+            if onset <= 0 or span_len <= 0:
+                continue
+            win = min(onset_window, onset, span_len)
+            trunc_gen_end = onset + win
+            seq_tokens = record.prompt_token_ids + record.generated_token_ids[:trunc_gen_end]
+            seq_len = len(seq_tokens)
+            total_tokens += seq_len
+            if capture_budget is not None and (
+                seq_len > capture_budget.max_sequence_tokens or total_tokens > capture_budget.max_total_tokens
+            ):
+                raise ValueError("Probe capture budget token limit exceeded")
+            c_start, c_end = generated_span_activation_bounds(
+                sequence_tokens=seq_len,
+                prompt_tokens=record.prompt_tokens,
+                generated_start=onset - win,
+                generated_end=onset,
+                convention=convention,
+            )
+            l_start, l_end = generated_span_activation_bounds(
+                sequence_tokens=seq_len,
+                prompt_tokens=record.prompt_tokens,
+                generated_start=onset,
+                generated_end=onset + win,
+                convention=convention,
+            )
+            prepared_items.append((record.key.item_id, seq_tokens, (slice(c_start, c_end),), (slice(l_start, l_end),)))
+            continue
+
+        seq_len = record.prompt_tokens + gen_len
         total_tokens += seq_len
         if capture_budget is not None and (
             seq_len > capture_budget.max_sequence_tokens or total_tokens > capture_budget.max_total_tokens
         ):
             raise ValueError("Probe capture budget token limit exceeded")
-        gen_len = len(record.generated_token_ids)
-        spans = record.health.repetition.spans
         is_cap_hit = record.finish_reason == "length" or bool(record.health.cap_hit)
         if spans:
             ordered_spans = sorted(spans, key=lambda span: (span.start, span.end))

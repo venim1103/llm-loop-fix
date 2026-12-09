@@ -1360,3 +1360,263 @@ def test_budget_contract_and_causal_controls_selected_only_mode(tmp_path: Path, 
     assert summary["exclude_cap_hit_from_clean"] is True
     assert summary["controls_scope"] == "selected_only"
     assert summary["causal_control_verdict"] == "targeted_outperforms_controls"
+
+
+def test_probe_paired_onset_matches_adjacent_windows_and_truncates_forward_pass():
+    from dataclasses import replace as dc_replace
+    import torch
+    import torch.nn as nn
+    from llm_loop_fix.detector import RepetitionSpec, observe_generation_health
+    from llm_loop_fix.probe import collect_recorded_contrastive_activations
+
+    class _Block(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.mlp = nn.Module()
+            self.mlp.down_proj = nn.Linear(4, 4, bias=False)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return self.mlp.down_proj(x)
+
+    class _ToyModel(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.embed = nn.Embedding(64, 4)
+            self.model = nn.Module()
+            self.model.layers = nn.ModuleList([_Block()])
+            self.seen_lengths: list[int] = []
+
+        def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+            self.seen_lengths.append(int(input_ids.shape[1]))
+            x = self.embed(input_ids)
+            for layer in self.model.layers:
+                x = layer(x)
+            return x
+
+    model = _ToyModel().eval()
+    with torch.no_grad():
+        model.embed.weight.zero_()
+        for tok in range(64):
+            model.embed.weight[tok, 0] = float(tok)
+        model.model.layers[0].mlp.down_proj.weight.copy_(torch.eye(4))
+
+    spec = RepetitionSpec(min_period=1, max_period=4, min_repeats=3)
+    exp_id, prof_id = "e" * 64, "p" * 64
+
+    def _rec(item_id: str, gen_ids: tuple[int, ...], finish_reason: str) -> GenerationRecord:
+        raw = GenerationRecord(
+            experiment_id=exp_id,
+            candidate_id="base",
+            profile_id=prof_id,
+            key=SampleKey(item_id, 0, 0),
+            prompt_tokens=2,
+            generated_token_ids=gen_ids,
+            generated_text="ok",
+            finish_reason=finish_reason,
+            prompt_token_ids=(1, 2),
+        )
+        health = observe_generation_health(raw, thinking_required=False, repetition_spec=spec)
+        return dc_replace(raw, health=health)
+
+    # Record 0: clean trajectory (no spans) -> skipped in paired_onset
+    r_clean = _rec("item-0", (10, 11, 12, 13), "stop")
+    # Record 1: onset at gen idx 6, span [6, 12) (six 30s), trailing [12, 15) (60s).
+    # Early prefix [0, 3) = (5, 6, 7), immediate pre-onset [3, 6) = (19, 20, 21) (mean 20.0), loop = (30, ...), tail = (60, 61, 62).
+    r_loop = _rec("item-1", (5, 6, 7, 19, 20, 21, 30, 30, 30, 30, 30, 30, 60, 61, 62), "length")
+    # Record 2: onset == 0 (no pre-onset clean prefix) -> skipped in paired_onset
+    r_onset0 = _rec("item-2", (40, 40, 40, 40), "length")
+
+    assert r_loop.health is not None and r_loop.health.repetition.spans[0].start == 6
+    assert r_onset0.health is not None and r_onset0.health.repetition.spans[0].start == 0
+
+    stats = collect_recorded_contrastive_activations(
+        model,
+        [r_clean, r_loop, r_onset0],
+        convention="observed_token",
+        prompt_balanced=True,
+        balance_by="item",
+        contrastive_mode="paired_onset",
+        onset_window=3,
+    )
+    # Only r_loop ran, truncated at prompt(2) + onset(6) + win(3) = 11 tokens (instead of 17)!
+    assert model.seen_lengths == [11]
+    assert stats.num_looping_prompts == 1
+    assert stats.num_clean_prompts == 0
+    clean_mean = (stats.residual_clean_sum[0] / stats.residual_clean_count[0])[0].item()
+    loop_mean = (stats.residual_loop_sum[0] / stats.residual_loop_count[0])[0].item()
+    assert clean_mean == pytest.approx(20.0)
+    assert loop_mean == pytest.approx(30.0)
+
+    with pytest.raises(ValueError, match="contrastive_mode"):
+        collect_recorded_contrastive_activations(
+            model, [r_loop], convention="observed_token", contrastive_mode="bogus"  # type: ignore[arg-type]
+        )
+    with pytest.raises(ValueError, match="onset_window"):
+        collect_recorded_contrastive_activations(
+            model, [r_loop], convention="observed_token", contrastive_mode="paired_onset", onset_window=0
+        )
+
+
+def test_localize_column_score_loop_excess_rejects_anti_loop_brakes():
+    import torch
+    import torch.nn as nn
+    from llm_loop_fix.localize import localize_loop_culprits
+    from llm_loop_fix.probe import TrajectoryActivations
+
+    class _Block(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.mlp = nn.Module()
+            self.mlp.down_proj = nn.Linear(4, 4, bias=False)
+
+    class _MiniModel(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.model = nn.Module()
+            self.model.layers = nn.ModuleList([_Block()])
+
+    model = _MiniModel().eval()
+    with torch.no_grad():
+        model.model.layers[0].mlp.down_proj.weight.zero_()
+        # u = [1, 0, 0, 0] -> row 0 sets s_j = u^T W_{:, j}:
+        # col 0: s=+1, m_clean=0.0, m_loop=+2.0 -> true loop writer (delta=+2.0, loop_excess=+2.0)
+        # col 1: s=-1, m_clean=+5.0, m_loop=+1.0 -> anti-loop brake! (delta=+4.0, loop_excess=-6.0)
+        # col 2: s=+1, m_clean=-3.0, m_loop=+1.0 -> mixed clean-heavy anti-loop (delta=+4.0, loop_excess=-2.0)
+        # col 3: s=+1, m_clean=+0.5, m_loop=+2.0 -> loop-amplified writer (delta=+1.5, loop_excess=+1.5)
+        model.model.layers[0].mlp.down_proj.weight[0, :] = torch.tensor([1.0, -1.0, 1.0, 1.0])
+
+    u = torch.tensor([1.0, 0.0, 0.0, 0.0])
+    acts = TrajectoryActivations(
+        residual_loop_sum={0: u},
+        residual_clean_sum={0: torch.zeros(4)},
+        residual_loop_count={0: 1},
+        residual_clean_count={0: 1},
+        module_input_loop_sum={"model.layers.0.mlp.down_proj": torch.tensor([2.0, 1.0, 1.0, 2.0])},
+        module_input_clean_sum={"model.layers.0.mlp.down_proj": torch.tensor([0.0, 5.0, -3.0, 0.5])},
+        module_input_loop_count={"model.layers.0.mlp.down_proj": 1},
+        module_input_clean_count={"model.layers.0.mlp.down_proj": 1},
+    )
+
+    rep_delta = localize_loop_culprits(
+        model, acts, top_columns_per_matrix=4, column_score_mode="contrastive_delta"
+    )
+    # Legacy contrastive_delta puts anti-loop brake col 1 and mixed-sign col 2 at the top!
+    assert set(rep_delta.ranked_culprits[0].top_column_indices[:2]) == {1, 2}
+    assert rep_delta.ranked_culprits[0].positive_column_count == 4
+    assert rep_delta.to_summary_dict()["column_score_mode"] == "contrastive_delta"
+
+    rep_excess = localize_loop_culprits(
+        model, acts, top_columns_per_matrix=4, matrix_score_mode="top_k_sum", column_score_mode="loop_excess"
+    )
+    # loop_excess strictly rejects anti-loop brake col 1 and mixed-sign col 2, keeping ONLY [0, 3]!
+    c0 = rep_excess.ranked_culprits[0]
+    assert c0.top_column_indices == [0, 3]
+    assert c0.top_column_scores == pytest.approx([2.0, 1.5])
+    assert c0.positive_column_count == 2
+    assert c0.combined_score == pytest.approx(3.5)
+    assert rep_excess.to_summary_dict()["column_score_mode"] == "loop_excess"
+
+    with pytest.raises(ValueError, match="column_score_mode"):
+        localize_loop_culprits(model, acts, column_score_mode="bogus")  # type: ignore[arg-type]
+
+
+def test_budget_contract_and_summary_propagate_paired_onset_and_loop_excess(tmp_path: Path, monkeypatch, capsys):
+    raw_train = _write_fake_gsm8k_train(tmp_path / "raw_train.jsonl", count=60)
+    splits_dir = tmp_path / "splits"
+    splits_rec = prepare_gsm8k_train_splits(
+        raw_train,
+        splits_dir,
+        render_prompt_fn=_dummy_renderer,
+        diagnostic_count=4,
+        development_count=6,
+        confirmation_count=16,
+        samples_per_item=1,
+        seed=0,
+    )
+    clean_rec = tmp_path / "clean_receipt.json"
+    clean_rec.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "prepared_clean_corpus",
+            "artifact": {"run_sha256": "c" * 64, "item_count": 32, "sample_count": 32},
+        }),
+        encoding="utf-8",
+    )
+    export_rec = tmp_path / "export_receipt.json"
+    export_rec.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "mit_gsm8k_export_receipt",
+            "split": "train",
+            "license_id": "MIT",
+            "row_count": 60,
+            "output_jsonl_sha256": "1" * 64,
+        }),
+        encoding="utf-8",
+    )
+    budget_json = tmp_path / "budget_r3.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-loop-fix",
+            "write-discovery-budget",
+            "--train-splits-receipt",
+            str(splits_dir / "splits_receipt.json"),
+            "--clean-corpus-receipt",
+            str(clean_rec),
+            "--export-receipt",
+            str(export_rec),
+            "--output-json",
+            str(budget_json),
+            "--runtime-label",
+            "native:strict-bf16:vllm:0.35.0",
+            "--alphas",
+            "1.0,2.0,4.0",
+            "--target-family",
+            "all",
+            "--matrix-score",
+            "top_k_sum",
+            "--column-score",
+            "loop_excess",
+            "--contrastive-mode",
+            "paired_onset",
+            "--onset-window",
+            "256",
+            "--controls-scope",
+            "selected_only",
+        ],
+    )
+    cli.main()
+    bud_payload = json.loads(capsys.readouterr().out)
+    assert bud_payload["column_score_mode"] == "loop_excess"
+    assert bud_payload["contrastive_mode"] == "paired_onset"
+    assert bud_payload["onset_window"] == 256
+
+    trial_path = tmp_path / "trial.json"
+    trial_path.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "trial_candidate_grid_receipt",
+            "repair_acceptance_validated": False,
+            "outcome": "abstained",
+            "abstention_reason": "insufficient_contrastive_spans",
+            "target_family": "all",
+            "matrix_score_mode": "top_k_sum",
+            "column_score_mode": "loop_excess",
+            "contrastive_mode": "paired_onset",
+            "onset_window": 256,
+            "diagnostic_run_sha256": splits_rec.artifacts["diagnostic"].run_sha256,
+            "candidates": [],
+        }),
+        encoding="utf-8",
+    )
+    summary = summarize_wp07_discovery(
+        budget_contract_path=budget_json,
+        trial_receipt_path=trial_path,
+        output_json_path=tmp_path / "summary_r3.json",
+    )
+    assert summary["column_score_mode"] == "loop_excess"
+    assert summary["contrastive_mode"] == "paired_onset"
+    assert summary["onset_window"] == 256
+    assert summary["validated_export_enabled"] is False

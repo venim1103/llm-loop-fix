@@ -40,6 +40,8 @@ CLEANUP_POLICIES = (
 )
 DISCOVERY_TARGET_FAMILIES = ("all", "mlp_only", "attn_only")
 DISCOVERY_MATRIX_SCORES = ("all_pos_sum", "top_k_sum")
+DISCOVERY_COLUMN_SCORES = ("contrastive_delta", "loop_excess")
+DISCOVERY_CONTRASTIVE_MODES = ("pooled", "paired_onset")
 DISCOVERY_CONTROLS_SCOPES = ("all_alphas", "selected_only")
 _APPROX_CHECKPOINT_GIB = 1.6
 
@@ -101,6 +103,9 @@ class DiscoveryBudgetContract:
     retention_dir: str
     target_family: Literal["all", "mlp_only", "attn_only"] = "all"
     matrix_score_mode: Literal["all_pos_sum", "top_k_sum"] = "all_pos_sum"
+    column_score_mode: Literal["contrastive_delta", "loop_excess"] = "contrastive_delta"
+    contrastive_mode: Literal["pooled", "paired_onset"] = "pooled"
+    onset_window: int = 512
     exclude_cap_hit_from_clean: bool = False
     controls_scope: Literal["all_alphas", "selected_only"] = "all_alphas"
     runtime_label: str | None = None
@@ -129,6 +134,9 @@ def write_wp07_budget_contract(
     top_k_columns: int = 64,
     target_family: Literal["all", "mlp_only", "attn_only"] = "all",
     matrix_score_mode: Literal["all_pos_sum", "top_k_sum"] = "all_pos_sum",
+    column_score_mode: Literal["contrastive_delta", "loop_excess"] = "contrastive_delta",
+    contrastive_mode: Literal["pooled", "paired_onset"] = "pooled",
+    onset_window: int = 512,
     exclude_cap_hit_from_clean: bool = False,
     controls_scope: Literal["all_alphas", "selected_only"] = "all_alphas",
     include_norm_matched_controls: bool = True,
@@ -158,6 +166,12 @@ def write_wp07_budget_contract(
         raise ValueError(f"target_family must be one of {DISCOVERY_TARGET_FAMILIES}")
     if type(matrix_score_mode) is not str or matrix_score_mode not in DISCOVERY_MATRIX_SCORES:
         raise ValueError(f"matrix_score_mode must be one of {DISCOVERY_MATRIX_SCORES}")
+    if type(column_score_mode) is not str or column_score_mode not in DISCOVERY_COLUMN_SCORES:
+        raise ValueError(f"column_score_mode must be one of {DISCOVERY_COLUMN_SCORES}")
+    if type(contrastive_mode) is not str or contrastive_mode not in DISCOVERY_CONTRASTIVE_MODES:
+        raise ValueError(f"contrastive_mode must be one of {DISCOVERY_CONTRASTIVE_MODES}")
+    if type(onset_window) is not int or onset_window < 1:
+        raise ValueError("onset_window must be a positive integer")
     if type(exclude_cap_hit_from_clean) is not bool:
         raise ValueError("exclude_cap_hit_from_clean must be a boolean")
     if type(controls_scope) is not str or controls_scope not in DISCOVERY_CONTROLS_SCOPES:
@@ -277,6 +291,9 @@ def write_wp07_budget_contract(
         top_k_columns=top_k_columns,
         target_family=target_family,
         matrix_score_mode=matrix_score_mode,
+        column_score_mode=column_score_mode,
+        contrastive_mode=contrastive_mode,
+        onset_window=onset_window,
         exclude_cap_hit_from_clean=exclude_cap_hit_from_clean,
         controls_scope=controls_scope,
         include_norm_matched_controls=include_norm_matched_controls,
@@ -1077,6 +1094,13 @@ def summarize_wp07_discovery(
         "runtime_admitted": admitted,
         "target_family": trial.get("target_family") or budget.get("target_family", "all"),
         "matrix_score_mode": trial.get("matrix_score_mode") or budget.get("matrix_score_mode", "all_pos_sum"),
+        "column_score_mode": trial.get("column_score_mode") or budget.get("column_score_mode", "contrastive_delta"),
+        "contrastive_mode": trial.get("contrastive_mode") or budget.get("contrastive_mode", "pooled"),
+        "onset_window": (
+            int(trial["onset_window"])
+            if "onset_window" in trial and trial["onset_window"] is not None
+            else int(budget.get("onset_window", 512))
+        ),
         "exclude_cap_hit_from_clean": (
             bool(trial["exclude_cap_hit_from_clean"])
             if "exclude_cap_hit_from_clean" in trial

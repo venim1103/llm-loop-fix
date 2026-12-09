@@ -18,6 +18,8 @@ TARGET_FAMILIES: tuple[str, ...] = ("all", "mlp_only", "attn_only")
 TargetFamily = Literal["all", "mlp_only", "attn_only"]
 MATRIX_SCORE_MODES: tuple[str, ...] = ("all_pos_sum", "top_k_sum")
 MatrixScoreMode = Literal["all_pos_sum", "top_k_sum"]
+COLUMN_SCORE_MODES: tuple[str, ...] = ("contrastive_delta", "loop_excess")
+ColumnScoreMode = Literal["contrastive_delta", "loop_excess"]
 
 
 def _module_matches_target_family(module_name: str, target_family: str) -> bool:
@@ -74,6 +76,7 @@ class LocalizationReport:
     abstention_reason: Optional[str] = None
     target_family: str = "all"
     matrix_score_mode: str = "all_pos_sum"
+    column_score_mode: str = "contrastive_delta"
 
     def to_summary_dict(self, top_k: int = 5) -> dict:
         """Serialize a lightweight diagnostic summary suitable for JSON or LLM inspection."""
@@ -81,6 +84,7 @@ class LocalizationReport:
             "estimator": self.estimator,
             "target_family": self.target_family,
             "matrix_score_mode": self.matrix_score_mode,
+            "column_score_mode": self.column_score_mode,
             "abstained": self.abstained,
             "layer_separation_norms": {
                 str(k): round(v, 4) for k, v in self.layer_separation_norms.items()
@@ -107,7 +111,7 @@ class LocalizationReport:
         return summary
 
 
-def _contrastive_delta(loop_sum, clean_sum, loop_count, clean_count, *, label, width=None):
+def _mean_activation_pair(loop_sum, clean_sum, loop_count, clean_count, *, label, width=None):
     if type(loop_count) is not int or type(clean_count) is not int or loop_count <= 0 or clean_count <= 0:
         raise ValueError(f"Positive plain integer activation counts required for {label}")
     if (not isinstance(loop_sum, torch.Tensor) or not isinstance(clean_sum, torch.Tensor)
@@ -116,7 +120,18 @@ def _contrastive_delta(loop_sum, clean_sum, loop_count, clean_count, *, label, w
             or loop_sum.device.type == "meta" or clean_sum.device.type == "meta"
             or (width is not None and loop_sum.numel() != width)):
         raise ValueError(f"Matching one-dimensional activation vectors required for {label}")
-    delta = loop_sum.float().cpu() / loop_count - clean_sum.float().cpu() / clean_count
+    m_loop = loop_sum.float().cpu() / loop_count
+    m_clean = clean_sum.float().cpu() / clean_count
+    if not bool(torch.isfinite(m_loop).all()) or not bool(torch.isfinite(m_clean).all()):
+        raise ValueError(f"Nonfinite activation difference for {label}")
+    return m_loop, m_clean
+
+
+def _contrastive_delta(loop_sum, clean_sum, loop_count, clean_count, *, label, width=None):
+    m_loop, m_clean = _mean_activation_pair(
+        loop_sum, clean_sum, loop_count, clean_count, label=label, width=width
+    )
+    delta = m_loop - m_clean
     if not bool(torch.isfinite(delta).all()):
         raise ValueError(f"Nonfinite activation difference for {label}")
     return delta
@@ -171,6 +186,7 @@ def localize_loop_culprits(
     min_positive_columns: int = 1,
     target_family: TargetFamily = "all",
     matrix_score_mode: MatrixScoreMode = "all_pos_sum",
+    column_score_mode: ColumnScoreMode = "contrastive_delta",
 ) -> LocalizationReport:
     """Compute per-layer repetition unit vectors `u` and rank output matrices by signed loop contribution."""
     if type(top_columns_per_matrix) is not int or top_columns_per_matrix < 1:
@@ -185,6 +201,8 @@ def localize_loop_culprits(
         raise ValueError(f"target_family must be one of {TARGET_FAMILIES}")
     if type(matrix_score_mode) is not str or matrix_score_mode not in MATRIX_SCORE_MODES:
         raise ValueError(f"matrix_score_mode must be one of {MATRIX_SCORE_MODES}")
+    if type(column_score_mode) is not str or column_score_mode not in COLUMN_SCORE_MODES:
+        raise ValueError(f"column_score_mode must be one of {COLUMN_SCORE_MODES}")
 
     norm_threshold = max(1e-8, float(min_direction_norm))
     layer_directions: Dict[int, torch.Tensor] = {}
@@ -223,6 +241,7 @@ def localize_loop_culprits(
             abstention_reason="negligible_direction_norm",
             target_family=target_family,
             matrix_score_mode=matrix_score_mode,
+            column_score_mode=column_score_mode,
         )
 
     proj_modules = {
@@ -240,6 +259,7 @@ def localize_loop_culprits(
             abstention_reason="no_matching_target_family_modules",
             target_family=target_family,
             matrix_score_mode=matrix_score_mode,
+            column_score_mode=column_score_mode,
         )
     culprits: List[CulpritMatrix] = []
 
@@ -270,14 +290,23 @@ def localize_loop_culprits(
                 raise ValueError(
                     f"Missing module input activations for signed writer attribution: {name}"
                 )
-            delta_m = _contrastive_delta(
+            m_loop, m_clean = _mean_activation_pair(
                 activations.module_input_loop_sum[name], activations.module_input_clean_sum[name],
                 activations.module_input_loop_count.get(name, 0), activations.module_input_clean_count.get(name, 0),
                 label=name, width=w.shape[1],
             )
-            # Per-column signed contribution: c_j = (u^T W_{:, j}) * delta_m_j
-            col_contributions = u_t_w * delta_m
-            act_score = float(col_contributions.sum().item())
+            delta_m = m_loop - m_clean
+            if not bool(torch.isfinite(delta_m).all()):
+                raise ValueError(f"Nonfinite activation difference for {name}")
+            if column_score_mode == "loop_excess":
+                # Clean-safe loop-writer excess: s_j * m_loop_j - |s_j * m_clean_j|.
+                # Eliminates clean-protective anti-loop brake columns (s_j * m_clean_j < 0)
+                # whose removal under W' = W - alpha * u * (u^T W) would push clean tokens into +u.
+                col_contributions = (u_t_w * m_loop) - (u_t_w * m_clean).abs()
+            else:
+                # Per-column signed contribution: c_j = (u^T W_{:, j}) * delta_m_j
+                col_contributions = u_t_w * delta_m
+            act_score = float((u_t_w * delta_m).sum().item())
         else:
             col_contributions = u_t_w.abs()
             act_score = static_score
@@ -330,6 +359,7 @@ def localize_loop_culprits(
             abstention_reason="no_positive_writer_columns",
             target_family=target_family,
             matrix_score_mode=matrix_score_mode,
+            column_score_mode=column_score_mode,
         )
 
     culprits.sort(key=lambda c: c.combined_score, reverse=True)
@@ -342,6 +372,7 @@ def localize_loop_culprits(
         abstention_reason=None,
         target_family=target_family,
         matrix_score_mode=matrix_score_mode,
+        column_score_mode=column_score_mode,
     )
 
 

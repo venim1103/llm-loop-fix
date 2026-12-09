@@ -32,6 +32,8 @@ from .records import (
 )
 from .discovery import (
     CLEANUP_POLICIES,
+    DISCOVERY_COLUMN_SCORES,
+    DISCOVERY_CONTRASTIVE_MODES,
     DISCOVERY_CONTROLS_SCOPES,
     DISCOVERY_MATRIX_SCORES,
     DISCOVERY_TARGET_FAMILIES,
@@ -462,6 +464,24 @@ def main() -> None:
         help="Matrix ranking score: all_pos_sum (default) or top_k_sum (sum over edited top-K columns)",
     )
     loc_cand.add_argument(
+        "--column-score",
+        choices=DISCOVERY_COLUMN_SCORES,
+        default="contrastive_delta",
+        help="Column attribution rule: contrastive_delta (default) or loop_excess (s_j*m_loop - |s_j*m_clean|)",
+    )
+    loc_cand.add_argument(
+        "--contrastive-mode",
+        choices=DISCOVERY_CONTRASTIVE_MODES,
+        default="pooled",
+        help="Contrastive probing mode: pooled (default) or paired_onset (within-trajectory pre/post onset window)",
+    )
+    loc_cand.add_argument(
+        "--onset-window",
+        type=int,
+        default=512,
+        help="Maximum matched pre/post-onset token window when --contrastive-mode paired_onset (default: 512)",
+    )
+    loc_cand.add_argument(
         "--exclude-cap-hit-clean",
         action="store_true",
         help="Exclude finish_reason=length non-exact cap-hits and post-span cap tails from clean activations",
@@ -563,6 +583,24 @@ def main() -> None:
         choices=DISCOVERY_MATRIX_SCORES,
         default="all_pos_sum",
         help="Matrix ranking score: all_pos_sum (default) or top_k_sum (sum over edited top-K columns)",
+    )
+    disc_budget.add_argument(
+        "--column-score",
+        choices=DISCOVERY_COLUMN_SCORES,
+        default="contrastive_delta",
+        help="Column attribution rule: contrastive_delta (default) or loop_excess (s_j*m_loop - |s_j*m_clean|)",
+    )
+    disc_budget.add_argument(
+        "--contrastive-mode",
+        choices=DISCOVERY_CONTRASTIVE_MODES,
+        default="pooled",
+        help="Contrastive probing mode: pooled (default) or paired_onset (within-trajectory pre/post onset window)",
+    )
+    disc_budget.add_argument(
+        "--onset-window",
+        type=int,
+        default=512,
+        help="Maximum matched pre/post-onset token window when --contrastive-mode paired_onset (default: 512)",
     )
     disc_budget.add_argument(
         "--exclude-cap-hit-clean",
@@ -1086,6 +1124,9 @@ def main() -> None:
                 min_positive_columns=args.min_positive_columns,
                 target_family=args.target_family,
                 matrix_score_mode=args.matrix_score,
+                column_score_mode=args.column_score,
+                contrastive_mode=args.contrastive_mode,
+                onset_window=args.onset_window,
                 exclude_cap_hit_from_clean=args.exclude_cap_hit_clean,
                 include_norm_matched_controls=not args.no_norm_matched_controls,
                 control_seed=args.control_seed,
@@ -1276,6 +1317,9 @@ def main() -> None:
                 top_k_columns=args.top_k_columns,
                 target_family=args.target_family,
                 matrix_score_mode=args.matrix_score,
+                column_score_mode=args.column_score,
+                contrastive_mode=args.contrastive_mode,
+                onset_window=args.onset_window,
                 exclude_cap_hit_from_clean=args.exclude_cap_hit_clean,
                 controls_scope=args.controls_scope,
                 include_norm_matched_controls=not args.no_norm_matched_controls,

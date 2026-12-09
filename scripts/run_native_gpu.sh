@@ -27,6 +27,9 @@ TOP_K_MATRICES=${TOP_K_MATRICES:-2}
 TOP_K_COLUMNS=${TOP_K_COLUMNS:-64}
 TARGET_FAMILY=${TARGET_FAMILY:-all}
 MATRIX_SCORE=${MATRIX_SCORE:-all_pos_sum}
+COLUMN_SCORE=${COLUMN_SCORE:-contrastive_delta}
+CONTRASTIVE_MODE=${CONTRASTIVE_MODE:-pooled}
+ONSET_WINDOW=${ONSET_WINDOW:-512}
 EXCLUDE_CAP_HIT_CLEAN=${EXCLUDE_CAP_HIT_CLEAN:-0}
 CONTROLS_SCOPE=${CONTROLS_SCOPE:-all_alphas}
 EXCLUDE_RUN_MANIFESTS=${EXCLUDE_RUN_MANIFESTS:-}
@@ -63,6 +66,9 @@ Environment variables:
   SAMPLES_PER_ITEM          Samples per problem (default: 2)
   TARGET_FAMILY             Residual-writer family filter: all (default) | mlp_only | attn_only
   MATRIX_SCORE              Matrix ranking rule: all_pos_sum (default) | top_k_sum
+  COLUMN_SCORE              Column attribution rule: contrastive_delta (default) | loop_excess
+  CONTRASTIVE_MODE          Contrastive probing mode: pooled (default) | paired_onset
+  ONSET_WINDOW              Matched pre/post-onset token window for paired_onset (default: 512)
   EXCLUDE_CAP_HIT_CLEAN     1 to exclude 32K cap-hit records from clean contrastive mean (default: 0)
   CONTROLS_SCOPE            Causal control evaluation scope: all_alphas (default) | selected_only
   EXCLUDE_RUN_MANIFESTS     Optional comma-separated prior run.json paths to exclude from fresh splits
@@ -100,6 +106,27 @@ case "$MATRIX_SCORE" in
         exit 2
         ;;
 esac
+
+case "$COLUMN_SCORE" in
+    contrastive_delta|loop_excess) ;;
+    *)
+        printf 'ERROR: COLUMN_SCORE must be contrastive_delta or loop_excess (got %s)\n' "$COLUMN_SCORE" >&2
+        exit 2
+        ;;
+esac
+
+case "$CONTRASTIVE_MODE" in
+    pooled|paired_onset) ;;
+    *)
+        printf 'ERROR: CONTRASTIVE_MODE must be pooled or paired_onset (got %s)\n' "$CONTRASTIVE_MODE" >&2
+        exit 2
+        ;;
+esac
+
+if ! [[ "$ONSET_WINDOW" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'ERROR: ONSET_WINDOW must be a positive integer (got %s)\n' "$ONSET_WINDOW" >&2
+    exit 2
+fi
 
 case "$EXCLUDE_CAP_HIT_CLEAN" in
     0|1) ;;
@@ -994,6 +1021,9 @@ stage_discovery() {
         --top-k-columns "$TOP_K_COLUMNS"
         --target-family "$TARGET_FAMILY"
         --matrix-score "$MATRIX_SCORE"
+        --column-score "$COLUMN_SCORE"
+        --contrastive-mode "$CONTRASTIVE_MODE"
+        --onset-window "$ONSET_WINDOW"
         --controls-scope "$CONTROLS_SCOPE"
         --control-seed "$CONTROL_SEED"
         --cleanup-policy "$CLEANUP_POLICY"
@@ -1037,6 +1067,9 @@ stage_discovery() {
         --top-k-columns "$TOP_K_COLUMNS"
         --target-family "$TARGET_FAMILY"
         --matrix-score "$MATRIX_SCORE"
+        --column-score "$COLUMN_SCORE"
+        --contrastive-mode "$CONTRASTIVE_MODE"
+        --onset-window "$ONSET_WINDOW"
         --control-seed "$CONTROL_SEED"
         --envelope profile
         --device "$EFFECTIVE_DEVICE"
@@ -1053,8 +1086,8 @@ stage_discovery() {
             printf '[Native] Removing incomplete trial staging directory before retry: %s\n' "$trial_dir/trials"
             rm -rf "$trial_dir/trials"
         fi
-        printf '[Native] localize-candidates device=%s target_family=%s matrix_score=%s exclude_cap_hit_clean=%s alphas=%s -> %s\n' \
-            "$EFFECTIVE_DEVICE" "$TARGET_FAMILY" "$MATRIX_SCORE" "$EXCLUDE_CAP_HIT_CLEAN" "$ALPHAS" "$trial_dir"
+        printf '[Native] localize-candidates device=%s target_family=%s matrix_score=%s column_score=%s contrastive=%s(w=%s) alphas=%s -> %s\n' \
+            "$EFFECTIVE_DEVICE" "$TARGET_FAMILY" "$MATRIX_SCORE" "$COLUMN_SCORE" "$CONTRASTIVE_MODE" "$ONSET_WINDOW" "$ALPHAS" "$trial_dir"
         HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${loc_args[@]}" >/dev/null
         stage_mirror
     fi
