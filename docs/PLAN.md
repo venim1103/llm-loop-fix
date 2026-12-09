@@ -1,31 +1,36 @@
 # Roadmap and Step-by-Step Execution Guide
 
-Revision: 2026-12-06 (WP02a strict-BF16 pilot and WP05–WP07 live NVIDIA L4
-automatic discovery round 1 locally reproduced; causal-control specificity
-passed (`targeted_outperforms_controls`), held-out confirmation returned
-principled `no_patch` (`repair_acceptance_validated: false`); historical
-receipts keep their original dates).
+Revision: 2026-12-08 (WP02a strict-BF16 pilot, WP05–WP07 Round-1 live NVIDIA L4
+discovery (`targeted_outperforms_controls`, `confirmation_no_patch`), and
+WP05–WP07 Round-2 `exclude_cap_hit_from_clean=True` ablation
+(`development_no_patch`, decision-changing negative result, fresh 32-item
+confirmation holdout untouched) locally reproduced; `repair_acceptance_validated: false`;
+historical receipts keep their original dates).
 
-**Execution state: WP02a pilot and WP05–WP07 round 1 complete
-(`locally_reproduced`, `overall_outcome: confirmation_no_patch`,
-`repair_acceptance_validated: false`).** Follow [section 4][live-queue]
-for the active queue, forensic findings, and round-2 engineering decision
-options. Closed hard budgets and historical constraints remain unchanged.
+**Execution state: WP02a pilot, WP05–WP07 Round 1 (`confirmation_no_patch`), and
+WP05–WP07 Round 2 (`development_no_patch`) complete (`locally_reproduced`,
+`repair_acceptance_validated: false`).** Follow [section 4][live-queue] for
+the active queue, Round-2 negative-result forensics, and clean ablation next
+step. Closed hard budgets and historical constraints remain unchanged.
 
-**Current milestone: analyze WP05–WP07 round-1 forensic findings and decide
-the bounded round-2 automatic-discovery upgrade before any new GPU budget.**
+**Current milestone: run a clean Round-2b ablation (`EXCLUDE_CAP_HIT_CLEAN=False`
+with `TARGET_FAMILY=mlp_only`, `MATRIX_SCORE=top_k_sum`, `CONTROLS_SCOPE=selected_only`)
+reusing completed `vllm@0.35.0` `diag/base` + `dev/base` checkpoints on the still-untouched
+fresh 32-item confirmation holdout.**
 WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K
 strict-BF16 pilot (`+40.6 pp` accuracy, `13` rescued / `0` regressed, cap hits
 `84.4% -> 6.25%`; `base` on `NVIDIA L4`, `wp01_replay` on `NVIDIA A100-SXM4-40GB`),
 WP05 live 32K probing/localization, and WP06 post-cast Frobenius norm-matched
 causal controls (`targeted_outperforms_controls`, `+34.4 pp` over random-direction
-and `+25.0 pp` over random-column at `alpha=2.0` on `NVIDIA L4`) have passed
-their declared gates. WP07 held-out confirmation (`+21.9 pp`, `+10/-3`,
-`CI=[-0.019, +0.456]`, `p=0.0618`) and clean preservation (`PPL 0.9917x PASS`,
-clean accuracy `+21.9 pp`, `+9/-2`) returned principled `no_patch` under the
-frozen acceptance policy; `export_validated_checkpoint` and CLI `run` remain
-disabled. Full machine-readable provenance is recorded in
-[wp02a-wp07-live-l4-evidence-20261206.json](wp02a-wp07-live-l4-evidence-20261206.json).
+and `+25.0 pp` over random-column at `alpha=2.0` on `NVIDIA L4`) passed in Round 1.
+Round 1 held-out confirmation (`+21.9 pp`, `+10/-3`, `p=0.0618`) returned principled
+`no_patch`; Round 2 (`vllm@0.35.0`, `mlp_only` + `top_k_sum` + `exclude_cap_hit_from_clean=True`)
+returned `development_no_patch` in `1.65 h` (preserving the fresh 32-item holdout)
+and isolated sequence-position confounding from `exclude_cap_hit_from_clean=True`.
+`export_validated_checkpoint` and CLI `run` remain disabled. Machine-readable
+provenance is recorded in
+[wp02a-wp07-live-l4-evidence-20261206.json](wp02a-wp07-live-l4-evidence-20261206.json)
+and [wp07-round2-live-l4-evidence-20261208.json](wp07-round2-live-l4-evidence-20261208.json).
 
 Start with the [live queue][live-queue], [2026-12-04 deep review][deep-review],
 and [AGENTS.md][agent-workflow]. Technical contracts remain in
@@ -473,6 +478,18 @@ relaxing frozen acceptance thresholds without explicit user direction):
   - **Clean-corpus base instability under `enable_thinking=True`:** unmodified `Qwen3.5-0.8B` hit the 32K cap on **`29/32` (`90.6%`)** of non-math clean items (finishing cleanly on only `3/32`; `8` cap-hit items still contained an extractable boxed answer before looping). On `clean-mit-0005` both base and `targeted_a2` hit the 32K cap (base looped after emitting a boxed answer); on `clean-mit-0031` candidate hit the 32K cap under stochastic `temperature=0.6` sampling.
   - **Hardware & disk telemetry:** `15` WP05–WP07 `NVIDIA L4` arms totaled **`18,105.0 s` (`301.75 min` / `5.03 h`, `~760–780 tok/s` per GSM8K arm at `CHUNK_SIZE=16`)** with peak VRAM **`17,599.12 MiB`**; `9` pruned trial checkpoints reclaimed `15,722,483,400` bytes (`14.64 GiB`) while keeping immutable base intact. (`wp07_discovery_summary.json` reports `17` telemetry files / `22,309.0 s` because it aggregates the `2` earlier `pilot/` arms totaling `4,204.1 s`.)
 
+#### 2026-12-08 WP05–WP07 Round-2 Live L4 Receipt (`locally_reproduced`, `overall_outcome: development_no_patch`, decision-changing negative result)
+- **Experiment / Budgets / Receipts:** `wp07-gsm8k-discovery` (`qwen35_0.8b_runs_r2_v35`, code `55b35d5`, `native:strict-bf16:vllm:0.35.0`, `torch@2.14.0`, `transformers@5.24.1`, `math-verify@0.9.0` on `NVIDIA L4`, `repair_acceptance_validated: false`, `validated_export_enabled: false`) | `budget_contract_sha256=b594b72b85dbc49f2ab69f6402d2c88ef286bdd8cecd430b92ca77b11de85362` | `selection_artifact_sha256=f55c2616de471e91ba9f220bf8298bb64ca2ea9e0260340e06aad1461e727943` | `summary_sha256=78f28d2f8bb6ca9b1ae64b69e86be6222c63d25af7e5c33ff5913a7232e4bd99` | [wp07-round2-live-l4-evidence-20261208.json](wp07-round2-live-l4-evidence-20261208.json)
+- **Configuration & Holdout Integrity:** `target_family=mlp_only`, `matrix_score_mode=top_k_sum`, `exclude_cap_hit_from_clean=true`, `controls_scope=selected_only`, `alphas=[1.0, 2.0, 4.0]`, fresh disjoint `CONF_COUNT=32` (`confirmation_run_sha256=680501a0...`, excluding Round-1 confirmation `d76e29fc...`). Because dev selection returned `no_patch`, **all 6 control arms were skipped and the fresh 32-item confirmation holdout remained 100% untouched.**
+- **WP05 Localization & Control Calibration (`diagnostic_run_sha256=96909618...`):** `diag/base` scored `21.88% (7/32)`, `25/32` cap hits, `13/32` exact repetitions (`1,378.0 s`, `17,599.12 MiB` VRAM). Top-2 culprits: `#1 model.layers.19.mlp.down_proj` (`score=0.74332`, `col 11 = 0.4270`) and `#2 model.layers.23.mlp.down_proj` (`score=0.69989`, `cols 19/22/46`). Energy-balanced `ctrl_col` calibration (`cb6789f`) passed across all 3 alphas with `total_relative_error <= 2.6e-7`.
+- **WP07 Development Selection (`development_run_sha256=b9450d46...`, `outcome=no_patch`):**
+  - `base`: `18.75% (6/32)`, `27/32` cap hits, `7/32` literal loops (`21.9%`), clean PPL `4.4369`.
+  - `targeted_a1` (`‖ΔW‖_F=0.3636`): `12.50% (4/32, -6.25 pp, +2/-4)`, `28/32` cap hits, `16/32` literal loops (`50.0%`), clean PPL `4.5732 (1.0307×)` -> rejected.
+  - `targeted_a2` (`‖ΔW‖_F=0.7271`): `21.88% (7/32, +3.125 pp, +3/-2)`, `24/32` cap hits, `17/32` literal loops (`53.1%`), clean PPL `4.7404 (1.0684×)` -> rejected.
+  - `targeted_a4` (`‖ΔW‖_F=1.4541`): `21.88% (7/32, +3.125 pp, +3/-2)`, `24/32` cap hits, `18/32` literal loops (`56.2%`), clean PPL `5.1603 (1.1630×)` -> rejected.
+- **Forensic Diagnosis (decision-changing negative result):** excluding all `12/32` long non-exact cap-hits (and post-span tails) from `μ_clean` left `μ_clean` averaged over short early-position completions while `μ_loop` came from late 32K-position loops. Layer separation norms `‖μ_loop - μ_clean‖` jumped `~2.6×` (`L19: 1.29 -> 3.35`, `L23: 1.14 -> 3.01`), clean PPL degraded monotonically (`1.031× -> 1.068× -> 1.163×`, vs. `0.9917×` in Round 1), and literal loop rate more than doubled (`21.9% -> 50.0%–56.2%`). Keeping long non-exact cap-hits in `μ_clean` (`exclude_cap_hit_from_clean=False`) functions as a length-matched control that cancels sequence-position drift.
+- **Hardware & Disk Hygiene:** `5` evaluated `NVIDIA L4` arms totaled **`5,927.0 s` (`1.65 h`)**, peak VRAM **`17,603.12 MiB`**; `9/9` trial arms pruned reclaiming **`14.64 GiB`**. Fixed the runner `$conf_dir`/`$conf_clean_dir` scope bug in `scripts/run_native_gpu.sh` that caused `wp07_discovery_summary.json` to report `0` aggregated telemetry files on `development_no_patch` runs, and reverted the Colab notebook default to `EXCLUDE_CAP_HIT_CLEAN = False`.
+
 | Priority | Slice | Specific gap & owning code | Observable evidence to advance |
 | --- | --- | --- | --- |
 | **P0-1** | **Scale batch, token, and file envelopes (R01)** — *merged, CI & live L4 verified* | `BatchLimits` (widened to `max_model_len * 192` after live 32K JSON-escaped record >1 MiB), strict ASCII newline JSONL splitting (`e4cb760`), streaming JSONL, incremental SHA-256 diagnosis, `--envelope {strict,profile}`, and `--allow-gsm8k-projection-bridge` verified on live L4 32K runs. | Done. |
@@ -480,7 +497,7 @@ relaxing frozen acceptance thresholds without explicit user direction):
 | **P0-3** | **WP02a bounded MIT GSM8K pilot (R03)** — *locally reproduced (2026-12-06)* | Prospectively budgeted 16×2 strict-BF16 pilot (`run_sha256=0ddc2c67...`) completed (`base` on L4, `wp01_replay` on A100-40GB; `+40.6 pp` accuracy, `13` rescued / `0` regressed, cap hits `84.4% -> 6.25%`); `repair_acceptance_validated: false`. | Done (pilot gate met; full 1,319-item run remains optional/separately budgeted). |
 | **P1-1** | **WP02a full GSM8K reproduction** *(optional follow-up)* | Full 1,319-item (`2,638` samples/arm) comparison under frozen `source_reproduction` (~10.6 h candidate on A100-40GB or ~22 h base at `CHUNK_SIZE=16` on L4) if separately budgeted. | Complete paired GSM8K reproduction report with discrepancies vs. `source_reported` metrics and exact uncertainty. |
 | **P1-2** | **Unify legacy & recorded pipelines (R04)** — *live L4 verified* | `probe.py` (`use_cache=False`, `logits_to_keep=1` verified OOM-free on 32K traces), `localize.py`, `verify.py`, and `manifest.py` verified offline and end-to-end on live L4. | Done. |
-| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *round 1 complete (`targeted_outperforms_controls`, `confirmation_no_patch`); round-2 code ready* | Live L4 round 1 passed WP06 causal specificity (`+34.4 pp` over random-direction, `+25.0 pp` over random-column at `alpha=2.0`) and dev selection (`+31.25 pp`, `+10/-0`), then returned principled `no_patch` on held-out confirmation (`+21.9 pp`, `+10/-3`, `p=0.0618`) and clean preservation (`+21.9 pp`, `+9/-2`, PPL `0.9917×`). Round-2 offline upgrades (`--target-family mlp_only`, `--exclude-run-manifest` holdout quarantine, runner/Colab wiring) are implemented and unit-tested. | Prospectively budget and execute Round-2 (`TARGET_FAMILY=mlp_only`, `ALPHAS=1.0,2.0,4.0`, `CONF_COUNT=32`, `EXCLUDE_RUN_MANIFESTS=<round1>/splits/confirmation/run.json`) into a separate run directory, keeping frozen acceptance thresholds unchanged. |
+| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *Round 1 `confirmation_no_patch`, Round 2 `development_no_patch` (negative result); Round-2b clean ablation ready* | Round 1 passed WP06 causal specificity (`+34.4 pp` / `+25.0 pp`) and dev selection (`+31.25 pp`, PPL `0.9917×`) then returned principled `confirmation_no_patch`. Round 2 (`55b35d5`, `vllm@0.35.0`) isolated sequence-position confounding from `exclude_cap_hit_from_clean=True` (`development_no_patch`, fresh 32-item holdout untouched). | Run clean Round-2b ablation (`EXCLUDE_CAP_HIT_CLEAN=False`, `TARGET_FAMILY=mlp_only`, `MATRIX_SCORE=top_k_sum`, `CONTROLS_SCOPE=selected_only`, `ALPHAS=1.0,2.0,4.0`) reusing completed `vllm@0.35.0` `diag/base` + `dev/base` checkpoints on the still-untouched fresh 32-item holdout without relaxing frozen gates. |
 | **P2** | **Legacy manifest invariants & maintenance (R07, R08)** — *merged & CI-verified* | Hardened `validate_edit_manifest` and `docs/PLAN_HISTORY.md` archive merged to `main`. | Done offline (green GitHub Actions `pytest`). |
 
 **Recent completed offline increments (retained):**

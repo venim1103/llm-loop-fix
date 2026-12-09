@@ -902,6 +902,8 @@ stage_discovery() {
     local trial_dir="$RUN_DIR/trial_grid"
     local diag_dir="$RUN_DIR/diag"
     local dev_dir="$RUN_DIR/dev"
+    local conf_dir="$RUN_DIR/confirm"
+    local conf_clean_dir="$RUN_DIR/confirm_clean"
     local ppl_dir="$RUN_DIR/perplexity"
     local gsm_jsonl="$data_dir/gsm8k_train.jsonl"
     local export_rec="$data_dir/gsm8k_train.export_receipt.json"
@@ -1329,8 +1331,6 @@ PY
 
     if [[ "$sel_outcome" == "selected" && -n "$winner_id" ]]; then
         local winner_ckpt="$trial_dir/trials/$winner_id"
-        local conf_dir="$RUN_DIR/confirm"
-        local conf_clean_dir="$RUN_DIR/confirm_clean"
         local sel_sha
         sel_sha=$(read_json_field "$sel_json" "artifact_sha256")
         local need_winner_shards=0
@@ -1416,10 +1416,17 @@ PY
     if confirmation_report_matches "$conf_json" "$sel_json" "$dev_sha" "$conf_sha" "$clean_sha"; then
         sum_args+=(--confirmation-report "$conf_json")
     fi
+    local -a telem_dirs=()
+    local _tdir
+    for _tdir in "$diag_dir" "$dev_dir" "$conf_dir" "$conf_clean_dir"; do
+        [[ -d "$_tdir" ]] && telem_dirs+=("$_tdir")
+    done
     local f
-    while IFS= read -r f; do
-        [[ -n "$f" ]] && sum_args+=(--telemetry "$f")
-    done < <(find "$diag_dir" "$dev_dir" "$conf_dir" "$conf_clean_dir" -maxdepth 1 -type f -name '*.telemetry.json' 2>/dev/null | sort)
+    if (( ${#telem_dirs[@]} > 0 )); then
+        while IFS= read -r f; do
+            [[ -n "$f" ]] && sum_args+=(--telemetry "$f")
+        done < <(find "${telem_dirs[@]}" -maxdepth 1 -type f -name '*.telemetry.json' 2>/dev/null | sort)
+    fi
     while IFS= read -r f; do
         [[ -n "$f" ]] && sum_args+=(--pruned-receipt "$f")
     done < <(find "$trial_dir/trials" -maxdepth 2 -type f -name 'pruned_receipt.json' 2>/dev/null | sort)

@@ -698,7 +698,7 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "subprocess.run(" not in all_source
     assert "TARGET_FAMILY" in all_source
     assert "MATRIX_SCORE" in all_source
-    assert "EXCLUDE_CAP_HIT_CLEAN" in all_source
+    assert "EXCLUDE_CAP_HIT_CLEAN = False" in all_source
     assert "CONTROLS_SCOPE" in all_source
     assert "EXCLUDE_RUN_MANIFESTS" in all_source
 
@@ -716,6 +716,7 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "--exclude-cap-hit-clean" in runner_text
     assert "--controls-scope" in runner_text
     assert "--exclude-run-manifest" in runner_text
+    assert "telem_dirs" in runner_text
     assert "confirm-repair" in runner_text
     bash_check = subprocess.run(["bash", "-n", str(_RUNNER_SCRIPT)], capture_output=True, text=True, check=False)
     assert bash_check.returncode == 0, bash_check.stderr

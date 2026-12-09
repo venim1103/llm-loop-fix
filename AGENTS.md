@@ -240,24 +240,21 @@ upstream without routine approval. If the remote advanced, fetch/reconcile
 conservatively and validate affected work; never discard either history or
 force-push. A blocked push does not invalidate local work or authorize expansion.
 
-## Current State (2026-12-06)
+## Current State (2026-12-08)
 
 - **Completed empirical milestones (`locally_reproduced`, `repair_acceptance_validated: false`,
   `validated_export_enabled: false`; full provenance in
-  [wp02a-wp07-live-l4-evidence-20261206.json][live-evidence]):**
+  [wp02a-wp07-live-l4-evidence-20261206.json][live-evidence] and
+  [wp07-round2-live-l4-evidence-20261208.json][r2-evidence]):**
   - **WP00 & WP01:** baseline CI/containers and exact BF16 published-artifact replay passed.
   - **WP02a 16×2 MIT GSM8K strict-BF16 pilot** (`source_reproduction_pilot_only`,
     `run_sha256=0ddc2c67...`, `native:strict-bf16:vllm:0.34.0`): `admit-runtime`
     passed; accuracy rose `15.625% (5/32) -> 56.25% (18/32)` (`+40.625 pp`, `13`
     rescued / `0` regressed); 32K cap hits fell `84.4% -> 6.25%` (`base` on
     `NVIDIA L4`, `wp01_replay` on `NVIDIA A100-SXM4-40GB`).
-  - **WP05–WP07 automatic discovery round 1** (`wp07-gsm8k-discovery`, code
+  - **WP05–WP07 automatic discovery Round 1** (`wp07-gsm8k-discovery`, code
     `e4cb760`, `15` `NVIDIA L4` arms in `18,105.0 s` / `5.03 h`, peak VRAM
     `17,599.12 MiB`, `9` trial arms pruned reclaiming `14.64 GiB`):
-    - **WP05:** 32K probing ran OOM-free (`logits_to_keep=1`); unfiltered top-2
-      selected `layers.23.mlp.down_proj` + `layers.15.self_attn.o_proj`,
-      displacing `layers.19.mlp.down_proj` (#3, peak col `11=0.0896` — `4.6×`
-      any edited column and an exact matrix match to published `p50c`).
     - **WP06 (passed specificity gate):** `overall_verdict=targeted_outperforms_controls`
       across post-cast Frobenius norm-matched controls (`rel_err <= 1.2e-6`);
       at `alpha=2.0` (`‖ΔW‖_F=0.6659`), `targeted_a2` reached `37.50%`
@@ -268,19 +265,32 @@ force-push. A blocked push does not invalidate local work or authorize expansion
       `targeted_a2`; untouched confirmation gained `+21.875 pp` (`15.6% -> 37.5%`,
       `+10/-3`, `CI=[-0.0189, +0.4564]`, `p=0.0618`) and clean corpus passed PPL
       (`0.9917×`) & gained `+21.875 pp` (`34.4% -> 56.25%`, `+9/-2`), returning
-      principled `no_patch` under frozen gates. Forensics showed `0` wrong-answer
-      regressions: all `3` confirmation and `2` clean regressions were stochastic
-      32K cap-hits, and unmodified base itself hit 32K caps on `29/32` (`90.6%`)
-      clean items under `enable_thinking=True`.
-- **Active state (before any round-2 GPU budget):** keep
-  `export_validated_checkpoint` and CLI `run` disabled. Round-2 offline
-  upgrades are implemented and verified (`1,561` CPU pytest + Ruff + ShellCheck):
-  `--target-family {all,mlp_only,attn_only}` in `localize.py`/`verify.py`/`discovery.py`/`cli.py`,
-  `--exclude-run-manifest` / `--exclude-item-id` holdout non-recycling in
-  `prepare.py`/`cli.py`, and `TARGET_FAMILY` / `EXCLUDE_RUN_MANIFESTS` wiring
-  in both GPU runners and `notebooks/colab_l4_a100_runner.ipynb` (ready for a
-  prospectively budgeted Round-2 run on a **fresh** disjoint `CONF_COUNT=32`
-  holdout without relaxing frozen thresholds). The [advisory pilot][harness-pilot]
+      principled `no_patch` under frozen gates (`0` wrong-answer regressions;
+      all regressions were stochastic 32K cap-hits).
+  - **WP05–WP07 Round 2 (`qwen35_0.8b_runs_r2_v35`, code `55b35d5`,
+    `native:strict-bf16:vllm:0.35.0`, `5` `NVIDIA L4` arms in `5,927.0 s` / `1.65 h`,
+    peak VRAM `17,603.12 MiB`, `9/9` pruned reclaiming `14.64 GiB`):**
+    - Tested `mlp_only` + `top_k_sum` + `exclude_cap_hit_from_clean=True` +
+      `controls_scope=selected_only` (`ALPHAS=1.0,2.0,4.0`, fresh disjoint
+      `CONF_COUNT=32` excluding Round-1 confirmation `d76e29fc...`).
+    - **Decision-changing negative result (`overall_outcome: development_no_patch`,
+      fresh 32-item confirmation holdout UNTOUCHED):** localization ranked
+      `#1 layers.19.mlp.down_proj` (`col 11 = 0.4270`) and `#2 layers.23.mlp.down_proj`,
+      and energy-balanced `ctrl_col` calibrated within `rel_err <= 2.6e-7` across all
+      3 alphas. However, `exclude_cap_hit_from_clean=True` dropped all 12/32 long
+      non-exact cap-hits from `μ_clean`, confounding `u = μ_loop - μ_clean` with
+      sequence-length/position drift (`‖μ_loop - μ_clean‖` jumped `~2.6×`: L19
+      `1.29 -> 3.35`, L23 `1.14 -> 3.01`), degrading clean PPL monotonically
+      (`1.031× / 1.068× / 1.163×`), and more than doubling literal loops on dev
+      (`21.9% -> 50.0% / 53.1% / 56.2%`; accuracy `18.75% -> 12.5% / 21.9% / 21.9%`).
+      `CONTROLS_SCOPE=selected_only` skipped all 6 controls cleanly on `no_patch`.
+- **Active state:** keep `export_validated_checkpoint` and CLI `run` disabled.
+  Colab notebook default reverted to `EXCLUDE_CAP_HIT_CLEAN = False` (flag
+  retained for ablations) and `run_native_gpu.sh` telemetry aggregation fixed
+  for `development_no_patch` runs. Next clean ablation: `EXCLUDE_CAP_HIT_CLEAN=False`
+  with `TARGET_FAMILY=mlp_only`, `MATRIX_SCORE=top_k_sum`, `CONTROLS_SCOPE=selected_only`,
+  reusing the completed `vllm@0.35.0` `diag/base` + `dev/base` checkpoints on the
+  untouched fresh 32-item confirmation holdout. The [advisory pilot][harness-pilot]
   remains fixture-tested only; instruction-level controls still apply.
 - **Decoupled external blockers:** MATH-500 (**WP02b**) and IFEval (**WP02c**)
   remain blocked on third-party dataset/NLP resource rights and do not block
@@ -300,6 +310,7 @@ force-push. A blocked push does not invalidate local work or authorize expansion
 [plan]: docs/PLAN.md
 [queue]: docs/PLAN.md#4-immediate-implementation-queue
 [live-evidence]: docs/wp02a-wp07-live-l4-evidence-20261206.json
+[r2-evidence]: docs/wp07-round2-live-l4-evidence-20261208.json
 [harness-pilot]: docs/PLAN.md#outcome-checkpoint-hook-pilot
 [review]: docs/REVIEW.md
 [deep-review]: docs/REVIEW.md#10-deep-project-and-architecture-review-2026-12-04

@@ -1,0 +1,493 @@
+{
+  "claim_scope": "wp05_wp07_round2_development_negative_result",
+  "configuration": {
+    "alphas": [
+      1.0,
+      2.0,
+      4.0
+    ],
+    "confirmation_item_count": 32,
+    "controls_scope": "selected_only",
+    "development_item_count": 16,
+    "diagnostic_item_count": 16,
+    "exclude_cap_hit_from_clean": true,
+    "matrix_score_mode": "top_k_sum",
+    "samples_per_item": 2,
+    "target_family": "mlp_only",
+    "top_k_columns": 64,
+    "top_k_matrices": 2
+  },
+  "contains_benchmark_text": false,
+  "development_evaluation": {
+    "arm_counts": {
+      "targeted_a1": {
+        "accuracy_graded": 0.125,
+        "cap_hits": 28,
+        "correct": 4,
+        "graded": 32,
+        "incorrect": 28,
+        "non_usable": 27,
+        "repetition_detected": 16,
+        "tail_degeneration_detected": 0,
+        "tail_health_complete": 0,
+        "thinking_closed": 4,
+        "total": 32,
+        "ungraded": 0,
+        "usable": 5
+      },
+      "targeted_a2": {
+        "accuracy_graded": 0.21875,
+        "cap_hits": 24,
+        "correct": 7,
+        "graded": 32,
+        "incorrect": 25,
+        "non_usable": 24,
+        "repetition_detected": 17,
+        "tail_degeneration_detected": 0,
+        "tail_health_complete": 0,
+        "thinking_closed": 8,
+        "total": 32,
+        "ungraded": 0,
+        "usable": 8
+      },
+      "targeted_a4": {
+        "accuracy_graded": 0.21875,
+        "cap_hits": 24,
+        "correct": 7,
+        "graded": 32,
+        "incorrect": 25,
+        "non_usable": 25,
+        "repetition_detected": 18,
+        "tail_degeneration_detected": 0,
+        "tail_health_complete": 0,
+        "thinking_closed": 7,
+        "total": 32,
+        "ungraded": 0,
+        "usable": 7
+      }
+    },
+    "baseline_clean_perplexity": 4.4368929718063885,
+    "baseline_counts": {
+      "accuracy_graded": 0.1875,
+      "cap_hits": 27,
+      "correct": 6,
+      "graded": 32,
+      "incorrect": 26,
+      "non_usable": 26,
+      "repetition_detected": 7,
+      "tail_degeneration_detected": 0,
+      "tail_health_complete": 0,
+      "thinking_closed": 5,
+      "total": 32,
+      "ungraded": 0,
+      "usable": 6
+    },
+    "candidate_decisions": [
+      {
+        "alpha": 1.0,
+        "baseline_accuracy": 0.1875,
+        "candidate_accuracy": 0.125,
+        "candidate_id": "targeted_a1",
+        "clean_perplexity_ratio": 1.0307259611017099,
+        "correctness_regression_rate": 0.125,
+        "eligible": false,
+        "net_accuracy_gain": -0.0625,
+        "net_correct_samples": -2,
+        "new_tail_degenerations": 0,
+        "paired_samples": 32,
+        "problem_count": 16,
+        "proposal_sha256": "971f2dda564f5e73dfdfda41796ca685a4baefb2c0a61cf3d51eb4c50a327161",
+        "regressed": 4,
+        "rejection_reasons": [
+          "no_net_correctness_gain",
+          "correctness_regression_rate_exceeded",
+          "usability_regression_exceeded"
+        ],
+        "rescued": 2,
+        "stored_delta_frobenius_norm": 0.36357218073075903,
+        "unusable_rescued_answers": 0,
+        "usable_regressions": 4
+      },
+      {
+        "alpha": 2.0,
+        "baseline_accuracy": 0.1875,
+        "candidate_accuracy": 0.21875,
+        "candidate_id": "targeted_a2",
+        "clean_perplexity_ratio": 1.0684078758927882,
+        "correctness_regression_rate": 0.0625,
+        "eligible": false,
+        "net_accuracy_gain": 0.03125,
+        "net_correct_samples": 1,
+        "new_tail_degenerations": 0,
+        "paired_samples": 32,
+        "problem_count": 16,
+        "proposal_sha256": "7715480b9d06ba7b3e0524523e0b15617ad2afdfd7e8c1aef29ee90ce7f32909",
+        "regressed": 2,
+        "rejection_reasons": [
+          "correctness_regression_rate_exceeded",
+          "usability_regression_exceeded"
+        ],
+        "rescued": 3,
+        "stored_delta_frobenius_norm": 0.7270892600024647,
+        "unusable_rescued_answers": 0,
+        "usable_regressions": 2
+      },
+      {
+        "alpha": 4.0,
+        "baseline_accuracy": 0.1875,
+        "candidate_accuracy": 0.21875,
+        "candidate_id": "targeted_a4",
+        "clean_perplexity_ratio": 1.163040629243994,
+        "correctness_regression_rate": 0.0625,
+        "eligible": false,
+        "net_accuracy_gain": 0.03125,
+        "net_correct_samples": 1,
+        "new_tail_degenerations": 0,
+        "paired_samples": 32,
+        "problem_count": 16,
+        "proposal_sha256": "87b223466779134aa95eb4536e921b5f591d3078346bbf140b82cc7fc921391b",
+        "regressed": 2,
+        "rejection_reasons": [
+          "correctness_regression_rate_exceeded",
+          "usability_regression_exceeded"
+        ],
+        "rescued": 3,
+        "stored_delta_frobenius_norm": 1.4540994899136352,
+        "unusable_rescued_answers": 0,
+        "usable_regressions": 2
+      }
+    ],
+    "causal_control_verdict": "incomplete_controls",
+    "controls_evaluated": 0,
+    "overall_outcome": "development_no_patch",
+    "selection_outcome": "no_patch",
+    "selection_reason": "no_candidate_passed_development_gates"
+  },
+  "evidence_label": "locally_reproduced",
+  "forensic_diagnosis": {
+    "primary_mechanism": "Setting exclude_cap_hit_from_clean=True dropped all 12/32 non-exact 32K cap-hit trajectories (and post-span tails) from mu_clean, leaving mu_clean averaged over short early-position completions while mu_loop stayed averaged over late 32K-position loops. Layer separation norms ||mu_loop - mu_clean|| jumped ~2.6x across layers (L19: 1.29 -> 3.35, L23: 1.14 -> 3.01), clean perplexity degraded monotonically (1.031x -> 1.068x -> 1.163x vs 0.9917x in Round 1), and literal repetition rate more than doubled (21.9% -> 50.0% / 53.1% / 56.2%).",
+    "recommended_ablation": "Revert EXCLUDE_CAP_HIT_CLEAN default to False and test TARGET_FAMILY=mlp_only + MATRIX_SCORE=top_k_sum + CONTROLS_SCOPE=selected_only while reusing the completed vllm@0.35.0 diag/base and dev/base checkpoints in qwen35_0.8b_runs_r2_v35 (~1 h for 3 targeted dev arms).",
+    "secondary_observations": [
+      "Keeping long non-exact cap-hits in mu_clean (exclude_cap_hit_from_clean=False) acts as a length-matched control that cancels sequence-position drift.",
+      "CONTROLS_SCOPE=selected_only functioned cleanly: skipped all 6 control arms upon development_no_patch, cut wall time from 5.03 h to 1.65 h, reclaimed 14.64 GiB across 9/9 pruned trial arms, and preserved the fresh 32-item confirmation holdout untouched.",
+      "Energy-balanced random-column control calibration (cb6789f) succeeded across all three alphas (1.0, 2.0, 4.0) with total_relative_error <= 2.6e-7."
+    ],
+    "verdict": "decision_changing_negative_result"
+  },
+  "hardware_and_runtime": {
+    "code_commit": "55b35d5",
+    "device": "NVIDIA L4 (sm_89, 22.03 GiB VRAM)",
+    "drive_run_folder": "llm-loop-fix/qwen35_0.8b_runs_r2_v35",
+    "packages": {
+      "math_verify": "0.9.0",
+      "python": "3.13.16",
+      "torch": "2.14.0",
+      "transformers": "5.24.1",
+      "vllm": "0.35.0"
+    },
+    "runtime_label": "native:strict-bf16:vllm:0.35.0"
+  },
+  "hardware_telemetry_and_disk_hygiene": {
+    "evaluated_gpu_arms": 5,
+    "peak_vram_mib": 17603.12,
+    "per_arm_telemetry": {
+      "dev_base": {
+        "elapsed_seconds": 1184.17,
+        "peak_vram_mib": 17587.12,
+        "tokens_per_second": 772.55
+      },
+      "dev_targeted_a1": {
+        "elapsed_seconds": 1204.07,
+        "peak_vram_mib": 17565.12,
+        "tokens_per_second": 781.44
+      },
+      "dev_targeted_a2": {
+        "elapsed_seconds": 1076.49,
+        "peak_vram_mib": 17603.12,
+        "tokens_per_second": 762.15
+      },
+      "dev_targeted_a4": {
+        "elapsed_seconds": 1084.26,
+        "peak_vram_mib": 17603.12,
+        "tokens_per_second": 768.11
+      },
+      "diag_base": {
+        "elapsed_seconds": 1378.04,
+        "peak_vram_mib": 17599.12,
+        "tokens_per_second": 610.69
+      }
+    },
+    "runner_telemetry_aggregation_note": "wp07_discovery_summary.json recorded 0 telemetry files due to conf_dir/conf_clean_dir being scoped inside the selected-only branch in scripts/run_native_gpu.sh; fixed offline.",
+    "summary_hardware_and_disk": {
+      "peak_vram_mib": null,
+      "pruned_arms_count": 9,
+      "reclaimed_bytes": 15722483400,
+      "telemetry_files_count": 0,
+      "total_wall_seconds": 0.0
+    },
+    "total_wall_hours": 1.65,
+    "total_wall_seconds": 5927.0
+  },
+  "localization": {
+    "diagnostic_base_counts": {
+      "accuracy_graded": 0.21875,
+      "cap_hits": 25,
+      "correct": 7,
+      "graded": 32,
+      "incorrect": 25,
+      "non_usable": 24,
+      "repetition_detected": 13,
+      "tail_degeneration_detected": 0,
+      "tail_health_complete": 0,
+      "thinking_closed": 7,
+      "total": 32,
+      "ungraded": 0,
+      "usable": 8
+    },
+    "layer_separation_norms_comparison_excl_cap_false_mlp_only": {
+      "15": 0.8125,
+      "19": 1.2926,
+      "23": 1.1415,
+      "source_run": "qwen35_0.8b_runs_r2 (partial vllm@0.34.0 run before 55b35d5)"
+    },
+    "layer_separation_norms_selected": {
+      "15": 2.0169,
+      "19": 3.3488,
+      "21": 3.7781,
+      "22": 3.7407,
+      "23": 3.0084
+    },
+    "outcome": "materialized",
+    "top_5_culprits": [
+      {
+        "combined_score": 0.74332,
+        "layer_idx": 19,
+        "module_name": "model.layers.19.mlp.down_proj",
+        "positive_column_count": 1872,
+        "rank": 1,
+        "top_5_columns": [
+          {
+            "col": 11,
+            "score": 0.427
+          },
+          {
+            "col": 1,
+            "score": 0.06846
+          },
+          {
+            "col": 171,
+            "score": 0.06711
+          },
+          {
+            "col": 246,
+            "score": 0.01566
+          },
+          {
+            "col": 13,
+            "score": 0.01283
+          }
+        ]
+      },
+      {
+        "combined_score": 0.69989,
+        "layer_idx": 23,
+        "module_name": "model.layers.23.mlp.down_proj",
+        "positive_column_count": 1978,
+        "rank": 2,
+        "top_5_columns": [
+          {
+            "col": 19,
+            "score": 0.0929
+          },
+          {
+            "col": 22,
+            "score": 0.08175
+          },
+          {
+            "col": 46,
+            "score": 0.05954
+          },
+          {
+            "col": 64,
+            "score": 0.03542
+          },
+          {
+            "col": 40,
+            "score": 0.02501
+          }
+        ]
+      },
+      {
+        "combined_score": 0.36534,
+        "layer_idx": 22,
+        "module_name": "model.layers.22.mlp.down_proj",
+        "positive_column_count": 1882,
+        "rank": 3,
+        "top_5_columns": [
+          {
+            "col": 59,
+            "score": 0.04509
+          },
+          {
+            "col": 38,
+            "score": 0.04412
+          },
+          {
+            "col": 8,
+            "score": 0.03811
+          },
+          {
+            "col": 9,
+            "score": 0.02616
+          },
+          {
+            "col": 30,
+            "score": 0.02356
+          }
+        ]
+      },
+      {
+        "combined_score": 0.35738,
+        "layer_idx": 15,
+        "module_name": "model.layers.15.mlp.down_proj",
+        "positive_column_count": 1864,
+        "rank": 4,
+        "top_5_columns": [
+          {
+            "col": 0,
+            "score": 0.04857
+          },
+          {
+            "col": 1155,
+            "score": 0.03585
+          },
+          {
+            "col": 135,
+            "score": 0.02685
+          },
+          {
+            "col": 46,
+            "score": 0.02503
+          },
+          {
+            "col": 1087,
+            "score": 0.01376
+          }
+        ]
+      },
+      {
+        "combined_score": 0.2849,
+        "layer_idx": 21,
+        "module_name": "model.layers.21.mlp.down_proj",
+        "positive_column_count": 1923,
+        "rank": 5,
+        "top_5_columns": [
+          {
+            "col": 99,
+            "score": 0.04318
+          },
+          {
+            "col": 14,
+            "score": 0.0414
+          },
+          {
+            "col": 2,
+            "score": 0.04065
+          },
+          {
+            "col": 30,
+            "score": 0.02186
+          },
+          {
+            "col": 85,
+            "score": 0.01966
+          }
+        ]
+      }
+    ],
+    "trial_grid_calibration": [
+      {
+        "alpha": 1.0,
+        "arm": "targeted",
+        "candidate_id": "targeted_a1",
+        "stored_delta_frobenius_norm": 0.363572,
+        "total_relative_error": null
+      },
+      {
+        "alpha": 1.0,
+        "arm": "random_direction_control",
+        "candidate_id": "ctrl_dir_a1",
+        "stored_delta_frobenius_norm": 0.36357,
+        "total_relative_error": 4.902958094177755e-06
+      },
+      {
+        "alpha": 3.307307,
+        "arm": "random_column_control",
+        "candidate_id": "ctrl_col_a1",
+        "stored_delta_frobenius_norm": 0.363572,
+        "total_relative_error": 1.32966582197941e-07
+      },
+      {
+        "alpha": 2.0,
+        "arm": "targeted",
+        "candidate_id": "targeted_a2",
+        "stored_delta_frobenius_norm": 0.727089,
+        "total_relative_error": null
+      },
+      {
+        "alpha": 2.0,
+        "arm": "random_direction_control",
+        "candidate_id": "ctrl_dir_a2",
+        "stored_delta_frobenius_norm": 0.727091,
+        "total_relative_error": 2.0300377156357924e-06
+      },
+      {
+        "alpha": 5.395475,
+        "arm": "random_column_control",
+        "candidate_id": "ctrl_col_a2",
+        "stored_delta_frobenius_norm": 0.727089,
+        "total_relative_error": 2.5532216268114477e-07
+      },
+      {
+        "alpha": 4.0,
+        "arm": "targeted",
+        "candidate_id": "targeted_a4",
+        "stored_delta_frobenius_norm": 1.454099,
+        "total_relative_error": null
+      },
+      {
+        "alpha": 4.0,
+        "arm": "random_direction_control",
+        "candidate_id": "ctrl_dir_a4",
+        "stored_delta_frobenius_norm": 1.454099,
+        "total_relative_error": 2.4184795140789495e-07
+      },
+      {
+        "alpha": 5.972418,
+        "arm": "random_column_control",
+        "candidate_id": "ctrl_col_a4",
+        "stored_delta_frobenius_norm": 1.454099,
+        "total_relative_error": 1.706936149130351e-08
+      }
+    ]
+  },
+  "provenance": {
+    "budget_contract_sha256": "b594b72b85dbc49f2ab69f6402d2c88ef286bdd8cecd430b92ca77b11de85362",
+    "causal_controls_report_sha256": "b18607245c8b60dadf7718ee236b464130ecabd23e027cca56de8004644a1969",
+    "clean_run_sha256": "16ecd7e91c55edf60716efad9ee696e598b43a81bb85a352966523090d7feb88",
+    "confirmation_holdout_untouched": true,
+    "confirmation_run_sha256": "680501a0f62630c9e2dc9c625eaf8b915bc22f58930dfc3a2c740d1f6ba8c27a",
+    "development_run_sha256": "b9450d46bdb6bda476b52989032ceb415ab8a0125adcf55393e8f55b0c7b8dcc",
+    "diagnostic_run_sha256": "9690961861ea82f0e09134238b4a13eb9e7dd6c546cad70c631e079c7d4ea506",
+    "discovery_summary_sha256": "78f28d2f8bb6ca9b1ae64b69e86be6222c63d25af7e5c33ff5913a7232e4bd99",
+    "excluded_prior_confirmation_run_sha256": "d76e29fc7734cda25036b697b731404e68ee4ae4d38bb6efda6bff498f1e67bf",
+    "experiment_id": "wp07-gsm8k-discovery",
+    "gsm8k_train_jsonl_sha256": "dca449882e67a1e7716b5da453650a7b16588a1f2d1a0d82394a43d75ea7e9ca",
+    "selection_artifact_sha256": "f55c2616de471e91ba9f220bf8298bb64ca2ea9e0260340e06aad1461e727943"
+  },
+  "record_type": "live_hardware_execution_evidence_receipt",
+  "recorded_date": "2026-12-08",
+  "repair_acceptance_validated": false,
+  "schema_version": 1,
+  "validated_export_enabled": false
+}
