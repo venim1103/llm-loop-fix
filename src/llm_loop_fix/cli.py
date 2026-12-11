@@ -32,6 +32,7 @@ from .records import (
 )
 from .discovery import (
     CLEANUP_POLICIES,
+    DISCOVERY_CLEAN_PROFILES,
     DISCOVERY_COLUMN_SCORES,
     DISCOVERY_CONTRASTIVE_MODES,
     DISCOVERY_CONTROLS_SCOPES,
@@ -49,7 +50,7 @@ from .pilot import (
     summarize_wp02a_pilot,
     write_wp02a_budget_contract,
 )
-from .prepare import prepare_clean_corpus, prepare_gsm8k_pilot, prepare_gsm8k_train_splits
+from .prepare import CLEAN_CORPUS_PROFILES, prepare_clean_corpus, prepare_gsm8k_pilot, prepare_gsm8k_train_splits
 from .report import build_paired_comparison_report
 from .runner import (
     QWEN35_EXPECTED_EOS_TOKEN_IDS,
@@ -388,6 +389,12 @@ def main() -> None:
     clean_prep.add_argument("--dtype", default="bfloat16")
     clean_prep.add_argument("--max-new-tokens", type=int, default=32768)
     clean_prep.add_argument("--max-model-len", type=int, default=34816)
+    clean_prep.add_argument(
+        "--clean-profile",
+        choices=CLEAN_CORPUS_PROFILES,
+        default="v1_thinking",
+        help="Clean-preservation decoding profile: v1_thinking (default) or v2_greedy_nothink (deterministic non-thinking greedy)",
+    )
     clean_prep.add_argument("--dependency-lock-sha256", default="0" * 64)
     clean_prep.add_argument("--git-commit", default="0" * 40)
     clean_prep.add_argument("--expected-chat-template-sha256", default=SOURCE_CHAT_TEMPLATE_SHA256)
@@ -554,6 +561,7 @@ def main() -> None:
     conf.add_argument("--permutation-replicates", type=int, default=4096)
     conf.add_argument("--permutation-seed", type=int, default=0)
     conf.add_argument("--max-permutation-p-value", type=float, default=0.025)
+    conf.add_argument("--max-confirmation-usability-regressions", type=int, default=0)
     conf.add_argument("--max-confirmation-new-tail-degenerations", type=int, default=0)
     conf.add_argument("--allow-unavailable-tail-health", action="store_true")
     conf.add_argument("--no-require-clean-preservation", action="store_true")
@@ -612,6 +620,18 @@ def main() -> None:
         choices=DISCOVERY_CONTROLS_SCOPES,
         default="all_alphas",
         help="Evaluate norm-matched controls across all_alphas (default) or selected_only (winning alpha only)",
+    )
+    disc_budget.add_argument(
+        "--clean-profile",
+        choices=DISCOVERY_CLEAN_PROFILES,
+        default="v1_thinking",
+        help="Prospective clean-preservation decoding profile (v1_thinking or v2_greedy_nothink)",
+    )
+    disc_budget.add_argument(
+        "--max-confirmation-usability-regressions",
+        type=int,
+        default=0,
+        help="Prospective confirmation sample-level usability regression cap (default: 0)",
     )
     disc_budget.add_argument("--no-norm-matched-controls", action="store_true")
     disc_budget.add_argument("--control-seed", type=int, default=0)
@@ -889,6 +909,7 @@ def main() -> None:
                 dtype=args.dtype,
                 max_new_tokens=args.max_new_tokens,
                 max_model_len=args.max_model_len,
+                clean_profile=args.clean_profile,
                 dependency_lock_sha256=args.dependency_lock_sha256,
                 git_commit=args.git_commit,
                 chat_template_sha256=args.expected_chat_template_sha256,
@@ -1270,6 +1291,7 @@ def main() -> None:
                 permutation_replicates=args.permutation_replicates,
                 permutation_seed=args.permutation_seed,
                 max_permutation_p_value=args.max_permutation_p_value,
+                max_confirmation_usability_regressions=args.max_confirmation_usability_regressions,
                 max_confirmation_new_tail_degenerations=args.max_confirmation_new_tail_degenerations,
                 allow_unavailable_tail_health=args.allow_unavailable_tail_health,
                 require_clean_preservation=not args.no_require_clean_preservation,
@@ -1322,6 +1344,8 @@ def main() -> None:
                 onset_window=args.onset_window,
                 exclude_cap_hit_from_clean=args.exclude_cap_hit_clean,
                 controls_scope=args.controls_scope,
+                clean_profile=args.clean_profile,
+                max_confirmation_usability_regressions=args.max_confirmation_usability_regressions,
                 include_norm_matched_controls=not args.no_norm_matched_controls,
                 control_seed=args.control_seed,
                 ngc_image=args.ngc_image,

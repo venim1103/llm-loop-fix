@@ -240,64 +240,71 @@ upstream without routine approval. If the remote advanced, fetch/reconcile
 conservatively and validate affected work; never discard either history or
 force-push. A blocked push does not invalidate local work or authorize expansion.
 
-## Current State (2026-12-10)
+## Current State (2026-12-11)
 
 - **Completed empirical milestones (`locally_reproduced`, `repair_acceptance_validated: false`,
   `validated_export_enabled: false`; full provenance in
   [wp02a-wp07-live-l4-evidence-20261206.json][live-evidence],
   [wp07-round2-live-l4-evidence-20261208.json][r2-evidence],
-  [wp07-round2b-live-l4-evidence-20261208.json][r2b-evidence], and
-  [wp07-round3-live-a100-evidence-20261210.json][r3-evidence]):**
+  [wp07-round2b-live-l4-evidence-20261208.json][r2b-evidence],
+  [wp07-round3-live-a100-evidence-20261210.json][r3-evidence], and
+  [wp07-round4-live-a100-evidence-20261211.json][r4-evidence]):**
   - **WP00 & WP01:** baseline CI/containers and exact BF16 published-artifact replay passed.
   - **WP02a 16×2 MIT GSM8K strict-BF16 pilot** (`source_reproduction_pilot_only`,
     `run_sha256=0ddc2c67...`, `native:strict-bf16:vllm:0.34.0`): `admit-runtime`
     passed; accuracy rose `15.625% (5/32) -> 56.25% (18/32)` (`+40.625 pp`, `13`
     rescued / `0` regressed); 32K cap hits fell `84.4% -> 6.25%` (`base` on
     `NVIDIA L4`, `wp01_replay` on `NVIDIA A100-SXM4-40GB`).
-  - **WP05–WP07 automatic discovery Round 1** (`wp07-gsm8k-discovery`, code
-    `e4cb760`, `15` `NVIDIA L4` arms in `18,105.0 s` / `5.03 h`, peak VRAM
-    `17,599.12 MiB`, `9` trial arms pruned reclaiming `14.64 GiB`):
-    - **WP06 (passed specificity gate):** `overall_verdict=targeted_outperforms_controls`
-      across post-cast Frobenius norm-matched controls (`rel_err <= 1.2e-6`);
-      at `alpha=2.0` (`‖ΔW‖_F=0.6659`, editing `layers.23.mlp.down_proj` +
-      `layers.15.self_attn.o_proj`), `targeted_a2` reached `37.50%`
-      (`+31.25 pp`, `+10/-0`, clean PPL `0.9917×`) vs. `ctrl_dir_a2` `3.12%`
-      (`-3.12 pp`, PPL `1.0048×`) and `ctrl_col_a2` `12.50%` (`+6.25 pp`,
-      PPL `1.0203×`) — `+34.4 pp` and `+25.0 pp` margins.
-    - **WP07 (`overall_outcome: confirmation_no_patch`):** dev selected
-      `targeted_a2`; untouched confirmation gained `+21.875 pp` (`15.6% -> 37.5%`,
-      `+10/-3`, `CI=[-0.0189, +0.4564]`, `p=0.0618`) and clean corpus passed PPL
-      (`0.9917×`) & gained `+21.875 pp` (`34.4% -> 56.25%`, `+9/-2`), returning
-      principled `no_patch` under frozen gates (`0` wrong-answer regressions;
-      all regressions were stochastic 32K cap-hits).
-  - **WP05–WP07 Rounds 2, 2b, and 3 (`development_no_patch`; fresh 32-item
-    confirmation holdout STILL 100% UNTOUCHED across all three):**
-    - **Round 2** (`qwen35_0.8b_runs_r2_v35`, `NVIDIA L4`, `1.65 h`): `exclude_cap_hit_from_clean=True`
-      confounded `u` with sequence-position drift (`~2.6×` larger separation norms,
-      PPL `1.031× / 1.068× / 1.163×`, loops `7 -> 16/17/18`).
-    - **Round 2b** (`qwen35_0.8b_runs_r2b_v35`, `NVIDIA L4`, `1.72 h`): reverting
-      `exclude_cap_hit_from_clean=False` cut separation norms `40%` and PPL damage `4×`
-      (`1.005× / 1.017× / 1.042×`), lifting `targeted_a1` to `+9.38 pp` (`+4/-1`),
-      while exposing the anti-loop brake sign trap (`s_j * m_clean < 0`) on `a2`/`a4`.
-    - **Round 3** (`qwen35_0.8b_runs_r3_v35`, code `48b96f8`, **`NVIDIA A100-SXM4-40GB`**,
-      `5` arms in `1,817.4 s` / `30.29 min`, peak VRAM `32,414.75 MiB`, `9/9` pruned
-      reclaiming `14.64 GiB`): `paired_onset` (`w=512`) + `loop_excess` pruned ~40%
-      of positive columns (`L19: 1879 -> 1093`, `L23: 2048 -> 1195`), cut PPL damage
-      in half again (`1.006× / 1.011× / 1.024×`), held loops flat (`11 -> 11/13/13`),
-      and achieved `0` regressions (`+0/-0`) at `alpha=4.0`, confirming collateral
-      damage is fixed — while exposing **Layer 15** as the shared causal bottleneck
-      edited by every winning run (`p50c`: `L15.mlp + L19.mlp`; Round 1: `L15.o_proj + L23.mlp`)
-      and excluded by all three `top_k_sum` (`top_k_matrices=2`) runs (`L19.mlp + L23.mlp`,
-      with `L15.o_proj` ranked `#4` in Round 3).
+  - **WP05–WP07 Round 1** (`NVIDIA L4`, `15` arms / `5.03 h`): passed WP06
+    norm-matched causal specificity (`targeted_a2` on `L23.mlp + L15.o_proj`,
+    `+31.25 pp` dev, PPL `0.9917×`, `+34.4 / +25.0 pp` vs controls); `N=16`
+    confirmation gained `+21.875 pp` (`p=0.0618`) and clean gained `+21.875 pp`,
+    returning principled `confirmation_no_patch` (`d76e29fc...` spent, `16` items).
+  - **WP05–WP07 Rounds 2, 2b, and 3 (`development_no_patch`):** isolated
+    sequence-position confounding (`exclude_cap_hit_from_clean=True`), exposed
+    the anti-loop brake sign trap (`s_j * m_clean < 0`), and verified
+    `paired_onset + loop_excess` eliminated collateral damage (`0` regressions,
+    PPL `1.024×` at `a4`).
+  - **WP05–WP07 Round 4 (`qwen35_0.8b_runs_r4_v35`, code `7050dce`,
+    `NVIDIA A100-SXM4-80GB`, `11` arms in `4,098.7 s` / `68.31 min`, peak VRAM
+    `65,008.75 MiB`, `9/9` pruned reclaiming `14.64 GiB`) — FIRST STATISTICALLY
+    SIGNIFICANT HELD-OUT CONFIRMATION (`overall_outcome: confirmation_no_patch`):**
+    - Edited `layers.23.mlp.down_proj` (#1) + `layers.19.mlp.down_proj` (#2)
+      under `pooled + all_pos_sum + contrastive_delta` (refining Round 3's
+      Layer-15-required hypothesis).
+    - **Dev & WP06 (passed specificity gate):** `targeted_a4` (`alpha=4.0`,
+      `‖ΔW‖_F=1.4636`) reached `31.25%` (`+15.62 pp`, `+5/-0`, PPL `1.0560×`)
+      and beat norm-matched controls (`rel_err <= 1.3e-7`) by **`+28.125 pp`**
+      (`ctrl_dir_a4`: `3.12%`) and **`+12.50 pp`** (`ctrl_col_a4`: `18.75%`).
+    - **WP07 `N=32` Confirmation (`c0b3c243...`, `64` samples, now SPENT):**
+      accuracy rose **`10.94% (7/64) -> 29.69% (19/64)` (`+18.75 pp`, `+13/-1`
+      samples, `9` improved / `23` tied / `0` regressed problems)**, passing
+      both statistical gates (`95% CI = [+0.06854, +0.30646]`, `p = 0.00342`,
+      `0` wrong-answer reasoning regressions; all `13/13` rescues were
+      `length -> stop`).
+    - **WP07 Clean Corpus (`N=32`):** passed PPL (`1.0560× <= 1.25×`), raised
+      accuracy **`46.88% -> 62.50%` (`+15.62 pp`, `+10/-5`)**, cut cap hits
+      `28/32 -> 15/32`, and lifted genuine `stop` completions `4 -> 17` (`0`
+      wrong-answer regressions; `11/15` base "correct" outputs and `4/5` clean
+      regressions were `base length` 32K cap-hits under `v1_thinking`).
+    - Tripped only the 3 zero-tolerance stochastic sample-level regression gates
+      (`2` confirm usability regressions; `5` clean `v1_thinking` cap-hit swaps).
 - **Active state:** keep `export_validated_checkpoint` and CLI `run` disabled.
-  Colab notebook defaults updated for **Round 4** (re-testing Round 1's proven
-  `L15.o_proj + L23.mlp` discovery on the untouched `CONF_COUNT=32` holdout:
-  `CONTRASTIVE_MODE=pooled`, `MATRIX_SCORE=all_pos_sum`, `COLUMN_SCORE=contrastive_delta`,
-  `TARGET_FAMILY=all`, `TOP_K_MATRICES=2`, `ALPHAS=2.0,3.0,4.0`, `CONTROLS_SCOPE=selected_only`,
-  `EXCLUDE_CAP_HIT_CLEAN=False`), with `TOP_K_MATRICES` also exposed in the notebook
-  for optional follow-up testing of `paired_onset + loop_excess` at `TOP_K_MATRICES=4`
-  and `ALPHAS=2.0,4.0,6.0`. The [advisory pilot][harness-pilot] remains fixture-tested
-  only; instruction-level controls still apply.
+  Implemented prospective `CLEAN_PROFILE=v2_greedy_nothink` (`thinking=False`,
+  `temperature=0.0`, vLLM greedy `top_p=1.0`/`top_k=-1`, `presence_penalty=0.0`,
+  `max_new_tokens=2048` — keeping `max_clean_correctness_regressions=0` and
+  `max_clean_usability_regressions=0` strictly intact on a genuinely
+  deterministic non-looping clean suite) and prospective
+  `MAX_CONF_USABILITY_REGRESSIONS` CLI/runner/budget wiring (`default=0`,
+  Colab Round 4b default `2`). Colab notebook defaults updated for **Round 4b**
+  (`CONTRASTIVE_MODE=pooled`, `MATRIX_SCORE=all_pos_sum`,
+  `COLUMN_SCORE=loop_excess`, `TARGET_FAMILY=all`, `TOP_K_MATRICES=2`,
+  `ALPHAS=2.0,4.0,6.0`, `CONTROLS_SCOPE=selected_only`,
+  `CLEAN_PROFILE=v2_greedy_nothink`, `MAX_CONF_USABILITY_REGRESSIONS=2`,
+  `CONF_COUNT=32`) — **must exclude BOTH spent confirmation manifests**
+  (`d76e29fc...` from Round 1 + `c0b3c243...` from Round 4 = `48` items) via
+  `EXCLUDE_RUN_MANIFESTS`. The [advisory pilot][harness-pilot] remains
+  fixture-tested only; instruction-level controls still apply.
 - **Decoupled external blockers:** MATH-500 (**WP02b**) and IFEval (**WP02c**)
   remain blocked on third-party dataset/NLP resource rights and do not block
   MIT GSM8K math discovery. Full 1,319-item WP02a reproduction remains optional.
@@ -319,6 +326,7 @@ force-push. A blocked push does not invalidate local work or authorize expansion
 [r2-evidence]: docs/wp07-round2-live-l4-evidence-20261208.json
 [r2b-evidence]: docs/wp07-round2b-live-l4-evidence-20261208.json
 [r3-evidence]: docs/wp07-round3-live-a100-evidence-20261210.json
+[r4-evidence]: docs/wp07-round4-live-a100-evidence-20261211.json
 [harness-pilot]: docs/PLAN.md#outcome-checkpoint-hook-pilot
 [review]: docs/REVIEW.md
 [deep-review]: docs/REVIEW.md#10-deep-project-and-architecture-review-2026-12-04

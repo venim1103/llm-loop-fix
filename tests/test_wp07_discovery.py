@@ -1619,4 +1619,199 @@ def test_budget_contract_and_summary_propagate_paired_onset_and_loop_excess(tmp_
     assert summary["column_score_mode"] == "loop_excess"
     assert summary["contrastive_mode"] == "paired_onset"
     assert summary["onset_window"] == 256
+
+
+def test_v2_greedy_nothink_clean_profile_and_vllm_greedy_sampling(tmp_path: Path, monkeypatch, capsys):
+    """Prospective v2_greedy_nothink clean profile sets thinking=False, greedy decoding, and vLLM-compliant top_k=-1."""
+    from llm_loop_fix.prepare import V2_CLEAN_MAX_NEW_TOKENS
+    from llm_loop_fix.records import EvaluationRunIdentity
+
+    def _nothink_renderer(prompt: str) -> tuple[tuple[int, ...], bool]:
+        digest = hashlib.sha256(prompt.encode("utf-8")).digest()
+        return tuple(100 + b for b in digest[:8]), False
+
+    clean_v2_dir = tmp_path / "clean_v2"
+    rec = prepare_clean_corpus(
+        clean_v2_dir,
+        use_builtin_mit_corpus=True,
+        item_count=4,
+        backend="vllm",
+        backend_version="0.35.0",
+        dtype="bfloat16",
+        max_new_tokens=32768,
+        max_model_len=34816,
+        clean_profile="v2_greedy_nothink",
+        render_prompt_fn=_nothink_renderer,
+    )
+    assert rec.clean_profile == "v2_greedy_nothink"
+    ident = EvaluationRunIdentity.from_json(
+        (clean_v2_dir / "run.json").read_text(encoding="utf-8"),
+        expected_sha256=rec.artifact.run_sha256,
+    )
+    p = ident.profile
+    assert p.thinking is False
+    assert p.temperature == 0.0
+    assert p.top_p == 1.0
+    assert p.top_k == 1
+    assert p.presence_penalty == 0.0
+    assert p.max_new_tokens == V2_CLEAN_MAX_NEW_TOKENS
+
+    vllm_kw = p.vllm_sampling_kwargs(backend_version="0.35.0")
+    assert vllm_kw["temperature"] == 0.0
+    assert vllm_kw["top_p"] == 1.0
+    assert vllm_kw["top_k"] == -1
+    assert vllm_kw["presence_penalty"] == 0.0
+    assert vllm_kw["max_tokens"] == V2_CLEAN_MAX_NEW_TOKENS
+
+    # Non-greedy v1_thinking default remains untouched
+    clean_v1_dir = tmp_path / "clean_v1"
+    rec_v1 = prepare_clean_corpus(
+        clean_v1_dir,
+        use_builtin_mit_corpus=True,
+        item_count=4,
+        backend="vllm",
+        backend_version="0.35.0",
+        dtype="bfloat16",
+        max_new_tokens=32768,
+        max_model_len=34816,
+        render_prompt_fn=_dummy_renderer,
+    )
+    assert rec_v1.clean_profile == "v1_thinking"
+    ident_v1 = EvaluationRunIdentity.from_json(
+        (clean_v1_dir / "run.json").read_text(encoding="utf-8"),
+        expected_sha256=rec_v1.artifact.run_sha256,
+    )
+    assert ident_v1.profile.thinking is True
+    assert ident_v1.profile.temperature == 0.6
+    v1_kw = ident_v1.profile.vllm_sampling_kwargs(backend_version="0.35.0")
+    assert v1_kw["top_p"] == 0.95
+    assert v1_kw["top_k"] == 20
+
+    with pytest.raises(ValueError, match="clean_profile"):
+        prepare_clean_corpus(
+            tmp_path / "clean_bad",
+            use_builtin_mit_corpus=True,
+            clean_profile="bogus",  # type: ignore[arg-type]
+            render_prompt_fn=_nothink_renderer,
+        )
+
+    # Budget contract and discovery summary propagate clean_profile and max_confirmation_usability_regressions
+    raw_train = _write_fake_gsm8k_train(tmp_path / "raw_train.jsonl", count=60)
+    splits_dir = tmp_path / "splits"
+    splits_rec = prepare_gsm8k_train_splits(
+        raw_train,
+        splits_dir,
+        render_prompt_fn=_dummy_renderer,
+        diagnostic_count=4,
+        development_count=6,
+        confirmation_count=16,
+        samples_per_item=1,
+        seed=0,
+    )
+    export_rec = tmp_path / "export_receipt.json"
+    export_rec.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "mit_gsm8k_export_receipt",
+            "split": "train",
+            "license_id": "MIT",
+            "row_count": 60,
+            "output_jsonl_sha256": "1" * 64,
+        }),
+        encoding="utf-8",
+    )
+    budget_json = tmp_path / "budget_r4b.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "llm-loop-fix",
+            "write-discovery-budget",
+            "--train-splits-receipt",
+            str(splits_dir / "splits_receipt.json"),
+            "--clean-corpus-receipt",
+            str(clean_v2_dir / "clean_corpus_receipt.json"),
+            "--export-receipt",
+            str(export_rec),
+            "--output-json",
+            str(budget_json),
+            "--runtime-label",
+            "native:strict-bf16:vllm:0.35.0",
+            "--alphas",
+            "2.0,4.0,6.0",
+            "--column-score",
+            "loop_excess",
+            "--clean-profile",
+            "v2_greedy_nothink",
+            "--max-confirmation-usability-regressions",
+            "2",
+        ],
+    )
+    cli.main()
+    bud_payload = json.loads(capsys.readouterr().out)
+    assert bud_payload["clean_profile"] == "v2_greedy_nothink"
+    assert bud_payload["max_confirmation_usability_regressions"] == 2
+
+    trial_path = tmp_path / "trial_r4b.json"
+    trial_path.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "record_type": "trial_candidate_grid_receipt",
+            "repair_acceptance_validated": False,
+            "outcome": "abstained",
+            "abstention_reason": "insufficient_contrastive_spans",
+            "diagnostic_run_sha256": splits_rec.artifacts["diagnostic"].run_sha256,
+            "candidates": [],
+        }),
+        encoding="utf-8",
+    )
+    summary = summarize_wp07_discovery(
+        budget_contract_path=budget_json,
+        trial_receipt_path=trial_path,
+        output_json_path=tmp_path / "summary_r4b.json",
+    )
+    assert summary["clean_profile"] == "v2_greedy_nothink"
+    assert summary["max_confirmation_usability_regressions"] == 2
+
+    # Runner discovery_splits_match enforces CLEAN_PROFILE match and rejects mismatch
+    import re
+    import subprocess
+
+    repo_root = Path(__file__).resolve().parents[1]
+    script_text = (repo_root / "scripts" / "run_native_gpu.sh").read_text(encoding="utf-8")
+    match = re.search(r"(discovery_splits_match\(\) \{.*?\n\})", script_text, flags=re.DOTALL)
+    assert match is not None
+
+    def _check_splits(clean_dir: Path, clean_profile: str) -> int:
+        harness = (
+            "set -euo pipefail\n"
+            f"REPO_ROOT={json.dumps(str(repo_root))}\n"
+            f"PYTHON_BIN={json.dumps(sys.executable)}\n"
+            "DIAG_COUNT=4\nDEV_COUNT=6\nCONF_COUNT=16\nSAMPLES_PER_ITEM=1\nSEED=0\n"
+            "EFFECTIVE_BACKEND=vllm\nEFFECTIVE_BACKEND_VERSION=0.20.1+7124b12a.nv26.5.50625635\n"
+            "EFFECTIVE_DTYPE=bfloat16\nEFFECTIVE_MAX_NEW=32768\nEFFECTIVE_MAX_LEN=34816\n"
+            "EXCLUDE_RUN_MANIFESTS=\n"
+            f"CLEAN_PROFILE={json.dumps(clean_profile)}\n"
+            f"{match.group(1)}\n"
+            f"discovery_splits_match {json.dumps(str(splits_dir))} {json.dumps(str(clean_dir))}\n"
+        )
+        return subprocess.run(["bash", "-c", harness], capture_output=True, text=True, check=False).returncode
+
+    # Build a matching v2 clean corpus with the exact split backend_version for runner reuse verification
+    clean_v2_match = tmp_path / "clean_v2_match"
+    prepare_clean_corpus(
+        clean_v2_match,
+        use_builtin_mit_corpus=True,
+        item_count=4,
+        backend="vllm",
+        backend_version="0.20.1+7124b12a.nv26.5.50625635",
+        dtype="bfloat16",
+        max_new_tokens=32768,
+        max_model_len=34816,
+        clean_profile="v2_greedy_nothink",
+        render_prompt_fn=_nothink_renderer,
+    )
+    assert _check_splits(clean_v2_match, "v2_greedy_nothink") == 0
+    assert _check_splits(clean_v2_match, "v1_thinking") != 0
+
     assert summary["validated_export_enabled"] is False

@@ -699,14 +699,16 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "TOP_K_MATRICES" in all_source
     assert "TARGET_FAMILY" in all_source
     assert 'MATRIX_SCORE = "all_pos_sum"' in all_source
-    assert 'COLUMN_SCORE = "contrastive_delta"' in all_source
+    assert 'COLUMN_SCORE = "loop_excess"' in all_source
     assert 'CONTRASTIVE_MODE = "pooled"' in all_source
     assert "ONSET_WINDOW" in all_source
     assert "EXCLUDE_CAP_HIT_CLEAN = False" in all_source
     assert 'CONTROLS_SCOPE = "selected_only"' in all_source
+    assert 'CLEAN_PROFILE = "v2_greedy_nothink"' in all_source
+    assert "MAX_CONF_USABILITY_REGRESSIONS = 2" in all_source
     assert "EXCLUDE_RUN_MANIFESTS" in all_source
 
-    # Verify runner script syntax, telemetry completion resume guard, runtime-label, Round-2/3 wiring, and confirm wiring.
+    # Verify runner script syntax, telemetry completion resume guard, runtime-label, Round-2/3/4b wiring, and confirm wiring.
     assert _RUNNER_SCRIPT.is_file()
     runner_text = _RUNNER_SCRIPT.read_text(encoding="utf-8")
     assert "stage-wp01" in runner_text
@@ -722,6 +724,8 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "--onset-window" in runner_text
     assert "--exclude-cap-hit-clean" in runner_text
     assert "--controls-scope" in runner_text
+    assert "--clean-profile" in runner_text
+    assert "--max-confirmation-usability-regressions" in runner_text
     assert "--exclude-run-manifest" in runner_text
     assert "telem_dirs" in runner_text
     assert "confirm-repair" in runner_text

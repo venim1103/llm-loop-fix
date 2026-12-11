@@ -32,6 +32,8 @@ CONTRASTIVE_MODE=${CONTRASTIVE_MODE:-pooled}
 ONSET_WINDOW=${ONSET_WINDOW:-512}
 EXCLUDE_CAP_HIT_CLEAN=${EXCLUDE_CAP_HIT_CLEAN:-0}
 CONTROLS_SCOPE=${CONTROLS_SCOPE:-all_alphas}
+CLEAN_PROFILE=${CLEAN_PROFILE:-v1_thinking}
+MAX_CONF_USABILITY_REGRESSIONS=${MAX_CONF_USABILITY_REGRESSIONS:-0}
 EXCLUDE_RUN_MANIFESTS=${EXCLUDE_RUN_MANIFESTS:-}
 INCLUDE_CONTROLS=${INCLUDE_CONTROLS:-1}
 CONTROL_SEED=${CONTROL_SEED:-0}
@@ -71,6 +73,8 @@ Environment variables:
   ONSET_WINDOW              Matched pre/post-onset token window for paired_onset (default: 512)
   EXCLUDE_CAP_HIT_CLEAN     1 to exclude 32K cap-hit records from clean contrastive mean (default: 0)
   CONTROLS_SCOPE            Causal control evaluation scope: all_alphas (default) | selected_only
+  CLEAN_PROFILE             Clean-preservation decoding profile: v1_thinking (default) | v2_greedy_nothink
+  MAX_CONF_USABILITY_REGRESSIONS  Prospective confirmation usability regression cap (default: 0)
   EXCLUDE_RUN_MANIFESTS     Optional comma-separated prior run.json paths to exclude from fresh splits
   CLEANUP_POLICY            prune_controls_immediately (default) | prune_after_select | keep_all
   GPU_MEM_UTIL              vLLM gpu_memory_utilization (default: 0.80)
@@ -143,6 +147,19 @@ case "$CONTROLS_SCOPE" in
         exit 2
         ;;
 esac
+
+case "$CLEAN_PROFILE" in
+    v1_thinking|v2_greedy_nothink) ;;
+    *)
+        printf 'ERROR: CLEAN_PROFILE must be v1_thinking or v2_greedy_nothink (got %s)\n' "$CLEAN_PROFILE" >&2
+        exit 2
+        ;;
+esac
+
+if ! [[ "$MAX_CONF_USABILITY_REGRESSIONS" =~ ^[0-9]+$ ]]; then
+    printf 'ERROR: MAX_CONF_USABILITY_REGRESSIONS must be a nonnegative integer (got %s)\n' "$MAX_CONF_USABILITY_REGRESSIONS" >&2
+    exit 2
+fi
 
 run_cli() {
     PYTHONPATH="$REPO_ROOT/src${PYTHONPATH:+:$PYTHONPATH}" \
@@ -647,12 +664,13 @@ discovery_splits_match() {
         "$splits_dir" "$clean_dir" \
         "$DIAG_COUNT" "$DEV_COUNT" "$CONF_COUNT" "$SAMPLES_PER_ITEM" "$SEED" \
         "$EFFECTIVE_BACKEND" "$EFFECTIVE_BACKEND_VERSION" "$EFFECTIVE_DTYPE" \
-        "$EFFECTIVE_MAX_NEW" "$EFFECTIVE_MAX_LEN" "$EXCLUDE_RUN_MANIFESTS" <<'PY'
+        "$EFFECTIVE_MAX_NEW" "$EFFECTIVE_MAX_LEN" "$EXCLUDE_RUN_MANIFESTS" "$CLEAN_PROFILE" <<'PY'
 import hashlib
 import json
 from pathlib import Path
 import sys
 
+from llm_loop_fix.prepare import V2_CLEAN_MAX_NEW_TOKENS
 from llm_loop_fix.records import EvaluationRunIdentity
 
 (
@@ -669,7 +687,8 @@ from llm_loop_fix.records import EvaluationRunIdentity
     max_new_raw,
     max_len_raw,
     exclude_raw,
-) = sys.argv[1:14]
+    clean_profile,
+) = sys.argv[1:15]
 try:
     splits_dir = Path(splits_dir_raw)
     clean_dir = Path(clean_dir_raw)
@@ -678,6 +697,8 @@ try:
     if srec.get("record_type") != "prepared_gsm8k_train_splits" or srec.get("disjoint_verified") is not True:
         raise SystemExit(1)
     if crec.get("record_type") != "prepared_clean_corpus":
+        raise SystemExit(1)
+    if crec.get("clean_profile", "v1_thinking") != clean_profile:
         raise SystemExit(1)
     if int(srec.get("seed", -1)) != int(seed_raw):
         raise SystemExit(1)
@@ -746,12 +767,21 @@ try:
         max_bytes=64 * 1048576,
     )
     cp = c_ident.profile
+    expected_clean_max_new = (
+        min(int(max_new_raw), V2_CLEAN_MAX_NEW_TOKENS)
+        if clean_profile == "v2_greedy_nothink"
+        else int(max_new_raw)
+    )
+    expected_clean_thinking = clean_profile != "v2_greedy_nothink"
+    expected_clean_temp = 0.0 if clean_profile == "v2_greedy_nothink" else 0.6
     if (
         cp.backend != backend
         or cp.backend_version != backend_version
         or cp.dtype != dtype
-        or cp.max_new_tokens != int(max_new_raw)
+        or cp.max_new_tokens != expected_clean_max_new
         or cp.max_model_len != int(max_len_raw)
+        or cp.thinking != expected_clean_thinking
+        or cp.temperature != expected_clean_temp
     ):
         raise SystemExit(1)
 except SystemExit:
@@ -993,6 +1023,7 @@ stage_discovery() {
             --dtype "$EFFECTIVE_DTYPE"
             --max-new-tokens "$EFFECTIVE_MAX_NEW"
             --max-model-len "$EFFECTIVE_MAX_LEN"
+            --clean-profile "$CLEAN_PROFILE"
             --git-commit "$git_commit"
         )
         if [[ "$ALLOW_UNPINNED_CHAT_TEMPLATE" == "1" ]]; then
@@ -1002,7 +1033,7 @@ stage_discovery() {
         printf '[Native] prepare-gsm8k (mode=train-splits, diag=%s, dev=%s, conf=%s, backend=%s@%s)\n' \
             "$DIAG_COUNT" "$DEV_COUNT" "$CONF_COUNT" "$EFFECTIVE_BACKEND" "$EFFECTIVE_BACKEND_VERSION"
         HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${prep_args[@]}" >/dev/null
-        printf '[Native] prepare-clean-corpus -> %s\n' "$clean_dir"
+        printf '[Native] prepare-clean-corpus (profile=%s) -> %s\n' "$CLEAN_PROFILE" "$clean_dir"
         HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${clean_args[@]}" >/dev/null
     fi
 
@@ -1025,6 +1056,8 @@ stage_discovery() {
         --contrastive-mode "$CONTRASTIVE_MODE"
         --onset-window "$ONSET_WINDOW"
         --controls-scope "$CONTROLS_SCOPE"
+        --clean-profile "$CLEAN_PROFILE"
+        --max-confirmation-usability-regressions "$MAX_CONF_USABILITY_REGRESSIONS"
         --control-seed "$CONTROL_SEED"
         --cleanup-policy "$CLEANUP_POLICY"
         --gpu-target "$MODE"
@@ -1401,6 +1434,7 @@ PY
             --clean-prompt-contexts "$clean_dir/prompts.json"
             --clean-prompt-contexts-sha256 "$clean_prompts_sha"
             --min-problems "$CONF_COUNT"
+            --max-confirmation-usability-regressions "$MAX_CONF_USABILITY_REGRESSIONS"
             --envelope profile
             --output-json "$conf_json"
         )

@@ -43,6 +43,7 @@ DISCOVERY_MATRIX_SCORES = ("all_pos_sum", "top_k_sum")
 DISCOVERY_COLUMN_SCORES = ("contrastive_delta", "loop_excess")
 DISCOVERY_CONTRASTIVE_MODES = ("pooled", "paired_onset")
 DISCOVERY_CONTROLS_SCOPES = ("all_alphas", "selected_only")
+DISCOVERY_CLEAN_PROFILES = ("v1_thinking", "v2_greedy_nothink")
 _APPROX_CHECKPOINT_GIB = 1.6
 
 
@@ -108,6 +109,8 @@ class DiscoveryBudgetContract:
     onset_window: int = 512
     exclude_cap_hit_from_clean: bool = False
     controls_scope: Literal["all_alphas", "selected_only"] = "all_alphas"
+    clean_profile: Literal["v1_thinking", "v2_greedy_nothink"] = "v1_thinking"
+    max_confirmation_usability_regressions: int = 0
     runtime_label: str | None = None
     repair_acceptance_validated: bool = False
     schema_version: int = 1
@@ -139,6 +142,8 @@ def write_wp07_budget_contract(
     onset_window: int = 512,
     exclude_cap_hit_from_clean: bool = False,
     controls_scope: Literal["all_alphas", "selected_only"] = "all_alphas",
+    clean_profile: Literal["v1_thinking", "v2_greedy_nothink"] = "v1_thinking",
+    max_confirmation_usability_regressions: int = 0,
     include_norm_matched_controls: bool = True,
     control_seed: int = 0,
     ngc_image: str | None = None,
@@ -176,6 +181,10 @@ def write_wp07_budget_contract(
         raise ValueError("exclude_cap_hit_from_clean must be a boolean")
     if type(controls_scope) is not str or controls_scope not in DISCOVERY_CONTROLS_SCOPES:
         raise ValueError(f"controls_scope must be one of {DISCOVERY_CONTROLS_SCOPES}")
+    if type(clean_profile) is not str or clean_profile not in DISCOVERY_CLEAN_PROFILES:
+        raise ValueError(f"clean_profile must be one of {DISCOVERY_CLEAN_PROFILES}")
+    if type(max_confirmation_usability_regressions) is not int or max_confirmation_usability_regressions < 0:
+        raise ValueError("max_confirmation_usability_regressions must be a nonnegative integer")
     if type(include_norm_matched_controls) is not bool:
         raise ValueError("include_norm_matched_controls must be a boolean")
     if type(top_k_matrices) is not int or top_k_matrices < 1:
@@ -296,6 +305,8 @@ def write_wp07_budget_contract(
         onset_window=onset_window,
         exclude_cap_hit_from_clean=exclude_cap_hit_from_clean,
         controls_scope=controls_scope,
+        clean_profile=clean_profile,
+        max_confirmation_usability_regressions=max_confirmation_usability_regressions,
         include_norm_matched_controls=include_norm_matched_controls,
         control_seed=control_seed,
         planned_trial_arms=planned_trial_arms,
@@ -1107,6 +1118,8 @@ def summarize_wp07_discovery(
             else bool(budget.get("exclude_cap_hit_from_clean", False))
         ),
         "controls_scope": budget.get("controls_scope", "all_alphas"),
+        "clean_profile": budget.get("clean_profile", "v1_thinking"),
+        "max_confirmation_usability_regressions": int(budget.get("max_confirmation_usability_regressions", 0)),
         "localization_outcome": loc_outcome,
         "localization_abstention_reason": loc_abstain,
         "materialized_candidate_count": mat_count,

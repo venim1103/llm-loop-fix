@@ -811,12 +811,18 @@ class EvaluationProfile:
             raise ValueError("native backend/version does not match the profile")
         if self.seed_policy != "engine_and_sampling_seed":
             raise ValueError("unsupported native sampling seed policy")
+        is_greedy = self.temperature == 0.0
         return {
-            "n": self.samples_per_item, "temperature": self.temperature,
-            "top_p": self.top_p, "top_k": self.top_k,
-            "presence_penalty": self.presence_penalty, "max_tokens": self.max_new_tokens,
-            "seed": self.sampling_seed, "stop": list(self.stop_sequences),
-            "stop_token_ids": list(self.eos_token_ids), "ignore_eos": False,
+            "n": self.samples_per_item,
+            "temperature": 0.0 if is_greedy else self.temperature,
+            "top_p": 1.0 if is_greedy else self.top_p,
+            "top_k": -1 if is_greedy else self.top_k,
+            "presence_penalty": self.presence_penalty,
+            "max_tokens": self.max_new_tokens,
+            "seed": self.sampling_seed,
+            "stop": list(self.stop_sequences),
+            "stop_token_ids": list(self.eos_token_ids),
+            "ignore_eos": False,
         }
 
     def transformers_sampling_kwargs(self, *, backend_version: str) -> dict[str, object]:

@@ -152,13 +152,20 @@ def _check_quarantine(
             raise ValueError("Known-exposed prompt matches quarantined normalized SHA-256 marker")
 
 
+CLEAN_CORPUS_PROFILES = ("v1_thinking", "v2_greedy_nothink")
+V2_CLEAN_MAX_NEW_TOKENS = 2048
+
+
 def _build_local_tokenizer_renderer(
     tokenizer_path: str | Path,
     *,
     expected_chat_template_sha256: str | None,
+    enable_thinking: bool = True,
 ) -> Callable[[str], tuple[tuple[int, ...], bool]]:
     from transformers import AutoTokenizer
 
+    if type(enable_thinking) is not bool:
+        raise ValueError("enable_thinking must be a boolean")
     target = Path(tokenizer_path)
     if target.is_symlink():
         raise ValueError(f"Tokenizer path must not be a symlink: {target}")
@@ -174,7 +181,7 @@ def _build_local_tokenizer_renderer(
     def render(prompt: str) -> tuple[tuple[int, ...], bool]:
         messages = [{"role": "user", "content": prompt}]
         rendered_text = tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True, enable_thinking=True,
+            messages, tokenize=False, add_generation_prompt=True, enable_thinking=enable_thinking,
         )
         thinking_open = (
             isinstance(rendered_text, str)
@@ -182,7 +189,7 @@ def _build_local_tokenizer_renderer(
             and "</think>" not in rendered_text.rsplit("<think>", 1)[-1]
         )
         token_ids = tokenizer.apply_chat_template(
-            messages, tokenize=True, return_dict=False, add_generation_prompt=True, enable_thinking=True,
+            messages, tokenize=True, return_dict=False, add_generation_prompt=True, enable_thinking=enable_thinking,
         )
         if isinstance(token_ids, dict) or hasattr(token_ids, "get"):
             token_ids = token_ids.get("input_ids")
@@ -708,6 +715,7 @@ class CleanCorpusReceipt:
     selected_item_count: int
     quarantined_manifest_count: int
     artifact: PreparedRunArtifact
+    clean_profile: Literal["v1_thinking", "v2_greedy_nothink"] = "v1_thinking"
     schema_version: int = field(default=1, init=False)
     record_type: str = field(default="prepared_clean_corpus", init=False)
 
@@ -781,6 +789,7 @@ def prepare_clean_corpus(
     dtype: str = "bfloat16",
     max_new_tokens: int = 32768,
     max_model_len: int = 34816,
+    clean_profile: Literal["v1_thinking", "v2_greedy_nothink"] = "v1_thinking",
     dependency_lock_sha256: str = "0" * 64,
     git_commit: str = "0" * 40,
     model_repo: str = SOURCE_MODEL_REPO,
@@ -805,6 +814,8 @@ def prepare_clean_corpus(
         raise ValueError("item_count must be a positive integer or None")
     if type(samples_per_item) is not int or not 1 <= samples_per_item <= 16:
         raise ValueError("samples_per_item must be an integer between 1 and 16")
+    if type(clean_profile) is not str or clean_profile not in CLEAN_CORPUS_PROFILES:
+        raise ValueError(f"clean_profile must be one of {CLEAN_CORPUS_PROFILES}")
     _validate_sha256(dependency_lock_sha256, "dependency_lock_sha256")
     _validate_sha256(chat_template_sha256, "chat_template_sha256")
     _validate_git_commit(git_commit)
@@ -879,6 +890,21 @@ def prepare_clean_corpus(
         )
         selected_items = tuple(sorted(ranked[:item_count], key=lambda it: it.item_id))
 
+    if clean_profile == "v2_greedy_nothink":
+        clean_thinking = False
+        clean_temperature = 0.0
+        clean_top_p = 1.0
+        clean_top_k = 1
+        clean_presence_penalty = 0.0
+        clean_max_new_tokens = min(max_new_tokens, V2_CLEAN_MAX_NEW_TOKENS)
+    else:
+        clean_thinking = True
+        clean_temperature = 0.6
+        clean_top_p = 0.95
+        clean_top_k = 20
+        clean_presence_penalty = 1.5
+        clean_max_new_tokens = max_new_tokens
+
     profile = EvaluationProfile(
         track="validated_repair",
         task="gsm8k",
@@ -890,7 +916,12 @@ def prepare_clean_corpus(
         backend=backend,
         backend_version=backend_version,
         dtype=dtype,
-        max_new_tokens=max_new_tokens,
+        thinking=clean_thinking,
+        temperature=clean_temperature,
+        top_p=clean_top_p,
+        top_k=clean_top_k,
+        presence_penalty=clean_presence_penalty,
+        max_new_tokens=clean_max_new_tokens,
         max_model_len=max_model_len,
         grader="math-verify",
         grader_version="0.9.0",
@@ -905,10 +936,11 @@ def prepare_clean_corpus(
         else _build_local_tokenizer_renderer(
             tokenizer_path,
             expected_chat_template_sha256=None if allow_unpinned_chat_template else chat_template_sha256,
+            enable_thinking=clean_thinking,
         )
     )
     out = Path(output_dir)
-    artifact = _render_and_write_run_bundle(identity, out, renderer, require_thinking_open=True)
+    artifact = _render_and_write_run_bundle(identity, out, renderer, require_thinking_open=clean_thinking)
     receipt = CleanCorpusReceipt(
         mode="builtin-mit" if use_builtin_mit_corpus else "custom-jsonl",
         source=resolved_source,
@@ -919,6 +951,7 @@ def prepare_clean_corpus(
         selected_item_count=len(selected_items),
         quarantined_manifest_count=len(quarantined_run_manifests),
         artifact=artifact,
+        clean_profile=clean_profile,
     )
     _atomic_write_utf8(
         out / "clean_corpus_receipt.json",
