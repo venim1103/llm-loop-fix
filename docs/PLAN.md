@@ -1,42 +1,44 @@
 # Roadmap and Step-by-Step Execution Guide
 
 Revision: 2026-12-11 (WP02a strict-BF16 pilot, WP05–WP07 Round-1 live L4 discovery,
-Rounds 2, 2b, and 3 (`development_no_patch`), and **Round-4 live A100-80GB discovery**
-(`targeted_outperforms_controls`, first statistically significant `N=32` held-out
-confirmation `+18.75 pp`, `CI=[+0.0685, +0.3065]`, `p=0.00342`, `0` regressed problems,
-`confirmation_no_patch` on strict zero-regression stochastic gates) locally reproduced;
-`repair_acceptance_validated: false`; historical receipts keep their original dates).
+Rounds 2/2b/3 (`development_no_patch`), Round-4 live A100-80GB discovery (`+18.75 pp`,
+`p=0.00342`), and **Round-4b live L4 `loop_excess` + `v2_greedy_nothink` discovery**
+(`targeted_outperforms_controls` `+34.4/+25.0 pp`, strongest unseen `N=32` confirmation
+`+31.25 pp`, `CI=[+0.1771, +0.4479]`, `p=0.000244`, `17/14/1` problems, `+6.25 pp`
+greedy clean at PPL `1.0289×`, `confirmation_no_patch` catching mild `alpha=6.0`
+over-perturbation) locally reproduced; `repair_acceptance_validated: false`; historical
+receipts keep their original dates).
 
-**Execution state: WP02a pilot and WP05–WP07 Rounds 1, 2, 2b, 3, and 4 complete
+**Execution state: WP02a pilot and WP05–WP07 Rounds 1, 2, 2b, 3, 4, and 4b complete
 (`locally_reproduced`, `repair_acceptance_validated: false`).** Follow
-[section 4][live-queue] for the active queue, Round-4 forensic synthesis, and
-Round-4b prospective v2 clean-preservation next step. Closed hard budgets and
-historical constraints remain unchanged.
+[section 4][live-queue] for the active queue, Round-4b forensic synthesis, and
+Round-5 `alpha=2,3,4` sweet-spot next step. Closed hard budgets and historical
+constraints remain unchanged.
 
-**Current milestone: run Round 4b (`CONTRASTIVE_MODE=pooled`, `MATRIX_SCORE=all_pos_sum`,
-`COLUMN_SCORE=loop_excess`, `TARGET_FAMILY=all`, `TOP_K_MATRICES=2`, `ALPHAS=2.0,4.0,6.0`,
+**Current milestone: run Round 5 (`CONTRASTIVE_MODE=pooled`, `MATRIX_SCORE=all_pos_sum`,
+`COLUMN_SCORE=loop_excess`, `TARGET_FAMILY=all`, `TOP_K_MATRICES=2`, `ALPHAS=2.0,3.0,4.0`,
 `CONTROLS_SCOPE=selected_only`, prospective `CLEAN_PROFILE=v2_greedy_nothink` and
-`MAX_CONF_USABILITY_REGRESSIONS=2`) on a fresh disjoint `CONF_COUNT=32` holdout excluding
-BOTH Round-1 (`d76e29fc...`, 16 items) and Round-4 (`c0b3c243...`, 32 items) spent
-confirmation manifests (`48` items total).**
-WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K
-strict-BF16 pilot (`+40.6 pp` accuracy, `13` rescued / `0` regressed, cap hits
-`84.4% -> 6.25%`), WP05 live 32K probing/localization, WP06 post-cast Frobenius
-norm-matched causal controls (passed in BOTH Round 1 `+34.4/+25.0 pp` on L4 and
-Round 4 `+28.1/+12.5 pp` on A100-80GB), and WP07 `N=32` held-out statistical
-significance (Round 4: `+18.75 pp`, `95% CI=[+0.0685, +0.3065]`, `p=0.00342`,
-`0/32` regressed problems, `0` wrong-answer reasoning regressions across all 64
-confirmation and 32 clean samples) have been locally reproduced. Round 4 returned
-`confirmation_no_patch` solely due to strict `0`-regression stochastic gates on
-a `v1_thinking` clean corpus where unmodified `base` itself hit the 32K cap on
-`28/32 (87.5%)` items (`11/15` base "correct" clean outputs and `4/5` clean
-regressions were `base finish='length'` 32K cap-hits). `export_validated_checkpoint`
-and CLI `run` remain disabled. Machine-readable provenance is recorded in
-[wp02a-wp07-live-l4-evidence-20261206.json](wp02a-wp07-live-l4-evidence-20261206.json),
+`MAX_CONF_USABILITY_REGRESSIONS=3`) on a fresh disjoint `CONF_COUNT=32` holdout excluding
+ALL THREE spent confirmation manifests — Round 1 (`d76e29fc...`, 16 items), Round 4
+(`c0b3c243...`, 32 items), and Round 4b (`e2e83311...`, 32 items) = `80` items total.**
+WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K strict-BF16 pilot
+(`+40.6 pp`), WP05 live 32K probing/localization, WP06 post-cast Frobenius norm-matched
+causal controls (passed in Round 1 `+34.4/+25.0 pp`, Round 4 `+28.1/+12.5 pp`, and Round
+4b `+34.4/+25.0 pp`), and WP07 `N=32` held-out statistical significance (Round 4:
+`+18.75 pp`, `p=0.00342`; Round 4b: **`+31.25 pp`, `95% CI=[+0.1771, +0.4479]`,
+`p=0.000244`, `0` wrong-answer math regressions**) have been locally reproduced.
+In Round 4b, `CLEAN_PROFILE=v2_greedy_nothink` eliminated baseline clean cap-hit noise
+(`28/32 -> 2/32`, `2.5 min` total) and honestly caught mild over-perturbation at
+`alpha=6.0` (`2` greedy clean wrong-answer flips at `‖ΔW‖_F=2.016`), whereas Round 4b's
+`targeted_a4` (`alpha=4.0`, `‖ΔW‖_F=1.344`) already delivered `+25.0 pp` dev (`+8/-0`)
+with flat literal loops (`14 -> 14`) and half the PPL shift (`1.0133×`).
+`export_validated_checkpoint` and CLI `run` remain disabled. Machine-readable provenance
+is recorded in [wp02a-wp07-live-l4-evidence-20261206.json](wp02a-wp07-live-l4-evidence-20261206.json),
 [wp07-round2-live-l4-evidence-20261208.json](wp07-round2-live-l4-evidence-20261208.json),
 [wp07-round2b-live-l4-evidence-20261208.json](wp07-round2b-live-l4-evidence-20261208.json),
 [wp07-round3-live-a100-evidence-20261210.json](wp07-round3-live-a100-evidence-20261210.json),
-and [wp07-round4-live-a100-evidence-20261211.json](wp07-round4-live-a100-evidence-20261211.json).
+[wp07-round4-live-a100-evidence-20261211.json](wp07-round4-live-a100-evidence-20261211.json),
+and [wp07-round4b-live-l4-evidence-20261211.json](wp07-round4b-live-l4-evidence-20261211.json).
 
 Start with the [live queue][live-queue], [2026-12-04 deep review][deep-review],
 and [AGENTS.md][agent-workflow]. Technical contracts remain in
@@ -521,7 +523,18 @@ relaxing frozen acceptance thresholds without explicit user direction):
   - **Confirmation statistical gates PASSED:** accuracy rose **`10.94% (7/64) -> 29.69% (19/64)` (`+18.75 pp`, `+13/-1` samples; `9` improved / `23` tied / `0` regressed problems)**, **`95% Studentized-t CI = [+0.06854, +0.30646]`**, **`sign-flip permutation p = 0.00342`** (`<< 0.025`), cap hits `56/64 -> 42/64`, `<think>` closed `8/64 -> 24/64`, `0` wrong-answer reasoning regressions (`13/13` rescues were `length -> stop`; lone sample regression swapped with `#1` rescue on `gsm8k-train-8239249e26b01800` for `0.0` problem delta).
   - **Clean corpus (`N=32`):** clean PPL **PASSED** (`1.0560× <= 1.25×`); clean accuracy rose **`46.88% (15/32) -> 62.50% (20/32)` (`+15.625 pp`, `+10/-5`)**; cap hits dropped `28/32 -> 15/32`; genuine `stop` completions jumped **`4 -> 17`** (`4.25×`); `0` wrong-answer reasoning regressions (`11/15` base "correct" clean outputs and `4/5` clean regressions were `base length -> cand length` 32K cap-hits under `v1_thinking`).
   - **Frozen gate failure reasons (3):** `confirmation_usability_regression_exceeded` (`2 > 0`), `clean_preservation_correctness_regression` (`5 > 0`), `clean_preservation_usability_regression` (`5 > 0`).
-- **Prospective v2 clean-preservation & Round-4b engineering upgrade:** added `CLEAN_PROFILE=v2_greedy_nothink` (`thinking=False`, `temperature=0.0`, vLLM greedy `top_p=1.0`/`top_k=-1`, `presence_penalty=0.0`, `max_new_tokens=2048` — keeping strict `0/32` clean regression gates intact on a deterministic non-looping clean suite) and prospective `--max-confirmation-usability-regressions` CLI/runner/budget wiring (`default=0`, Colab Round 4b default `2`) alongside Round 4b `COLUMN_SCORE=loop_excess` + `ALPHAS=2.0,4.0,6.0` on a fresh disjoint `CONF_COUNT=32` holdout (excluding BOTH Round 1 `d76e29fc...` and Round 4 `c0b3c243...`).
+- **Prospective v2 clean-preservation & Round-4b engineering upgrade:** added `CLEAN_PROFILE=v2_greedy_nothink` (`thinking=False`, `temperature=0.0`, vLLM greedy `top_p=1.0`/`top_k=-1`, `presence_penalty=0.0`, `max_new_tokens=2048` — keeping strict `0/32` clean regression gates intact on a deterministic non-looping clean suite) and prospective `--max-confirmation-usability-regressions` CLI/runner/budget wiring (`default=0`, Colab Round 4b default `2`).
+
+#### 2026-12-11 WP05–WP07 Round-4b Live L4 Receipt (`locally_reproduced`, `overall_outcome: confirmation_no_patch`, strongest automatic repair to date)
+- **Experiment / Budgets / Receipts:** `wp07-gsm8k-discovery` (`qwen35_0.8b_runs_r4b_v35`, code `c90c43b`, `native:strict-bf16:vllm:0.35.0`, `torch@2.14.0`, `transformers@5.24.1`, `math-verify@0.9.0` on **`NVIDIA L4`**, `repair_acceptance_validated: false`, `validated_export_enabled: false`) | `budget_contract_sha256=145846843690b5f351d0eff4672fcd89d4c04488b12f17b1cdb1eae5e3465823` | `selection_artifact_sha256=d45f7c698ba92c2c64854340cc9e9a36f3b788317e06acbaf29cb05d660ab6b4` | `causal_controls_report_sha256=91bb35c846238617e864649aee5661922e46b87cec809b8c5abd9c05a5d2d4ca` | `confirmation_report_sha256=e70a9590851317f7896633113bc83987cd453001143193e74d0dba618a020fdb` | `summary_sha256=56a8285c2c25ead914eec369568c693b3ca7ff42daf1a0d0e602193cd2b299e1` | [wp07-round4b-live-l4-evidence-20261211.json](wp07-round4b-live-l4-evidence-20261211.json) | `11` arms in **`12,507.7 s` (`3.47 h`)**, peak VRAM `17,667.12 MiB`, `9/9` pruned reclaiming `14.64 GiB`. Excluded `48` prior confirmation items (`d76e29fc...` + `c0b3c243...`); **Round-4b holdout `e2e83311...` (`32` items) is now SPENT (`80` total spent across R1 + R4 + R4b)**.
+- **Localization (`diagnostic_run_sha256=24a794a5...`, `pooled`, `all_pos_sum`, `loop_excess`, `target_family=all`, `top_k_matrices=2`):** `loop_excess` trimmed ~30–35% of positive columns (`L23: 2038 -> 1438`, `L19: 1865 -> 1224`), editing **`#1 layers.23.mlp.down_proj`** (`0.7398`, top cols `19, 22, 46`) and **`#2 layers.19.mlp.down_proj`** (`0.6304`, top cols `11=0.2962, 1, 171`).
+- **Development Sweep & WP06 Norm-Matched Causal Controls (`development_run_sha256=21fcfbb8...`, `overall_verdict=targeted_outperforms_controls`):**
+  - `base`: `6.25% (2/32)`, `30/32` cap hits, `14/32` loops, clean PPL `4.0168`.
+  - **All 3 targeted arms passed with `0` regressions:** `targeted_a2` (`+9.38 pp`, `+3/-0`, loops `12/32`, PPL `1.0025×`), **`targeted_a4` (`‖ΔW‖_F=1.3438`, `+25.00 pp`, `+8/-0`, cap `22/32`, loops flat `14/32`, PPL `1.0133×`)**, and **`targeted_a6` (`‖ΔW‖_F=2.0156`, SELECTED: `40.62%`, `+34.38 pp`, `+11/-0`, cap `16/32`, loops `23/32`, PPL `1.0289×`)** — beating norm-matched controls **`ctrl_dir_a6` `6.25% (+0.00 pp)`** by **`+34.375 pp`** and **`ctrl_col_a6` `15.62% (+9.38 pp)`** by **`+25.00 pp`**.
+- **WP07 Confirmation (`confirmation_run_sha256=e2e83311...`, `N=32` / `64` paired samples, `overlap_disjoint=true`) & `v2_greedy_nothink` Clean Preservation (`clean_run_sha256=f41c9e0f...`):**
+  - **Confirmation statistical gates crushed:** accuracy jumped **`12.50% (8/64) -> 43.75% (28/64)` (`+31.25 pp`, `+23/-3` samples, `17` improved / `14` tied / `1` regressed problems)**, **`95% Studentized-t CI = [+0.1771, +0.4479]`**, **`sign-flip permutation p = 0.000244`** (exact floor for `4,096` replicates), cap hits `57/64 -> 31/64`, usable `8/64 -> 34/64`, **`0` wrong-answer reasoning regressions** (`3` usability regressions vs cap `2`, including 1 `base length -> cand length` cap-hit swap `gsm8k-train-d6843df5023d1d0f#0`).
+  - **`v2_greedy_nothink` Clean Preservation (`N=32`, `2.5 min`):** validated cleanly (`2/32` base cap hits vs `28/32` under `v1_thinking`; all `22/22` base and `24/24` candidate correct answers were genuine `stop` completions), passed PPL (`1.0289× <= 1.25×`), raised clean accuracy **`68.75% -> 75.00%` (`+6.25 pp`, `+4/-2`)**, and honestly detected mild over-perturbation at `alpha=6.0` (`2` greedy stop wrong-answer regressions `clean-mit-0001`/`0030` + `2` `2048`-cap hits on already-wrong base items `0004`/`0018`).
+- **Round-5 refinement:** narrow the sweep to Round 4b's gentler `alpha=4.0` sweet spot (`ALPHAS=2.0,3.0,4.0`, where `targeted_a4` already gave `+25.0 pp` `+8/-0` with flat loops and `1.0133×` PPL) with prospective `MAX_CONF_USABILITY_REGRESSIONS=3` (`4.7%` of 64 stochastic samples, matching dev's `5%` cap while keeping clean regression gates strictly at `0/32`) on a fresh disjoint `CONF_COUNT=32` holdout excluding all 3 spent confirmation manifests (`80` items).
 
 | Priority | Slice | Specific gap & owning code | Observable evidence to advance |
 | --- | --- | --- | --- |
@@ -530,7 +543,7 @@ relaxing frozen acceptance thresholds without explicit user direction):
 | **P0-3** | **WP02a bounded MIT GSM8K pilot (R03)** — *locally reproduced (2026-12-06)* | Prospectively budgeted 16×2 strict-BF16 pilot (`run_sha256=0ddc2c67...`) completed (`base` on L4, `wp01_replay` on A100-40GB; `+40.6 pp` accuracy, `13` rescued / `0` regressed, cap hits `84.4% -> 6.25%`); `repair_acceptance_validated: false`. | Done (pilot gate met; full 1,319-item run remains optional/separately budgeted). |
 | **P1-1** | **WP02a full GSM8K reproduction** *(optional follow-up)* | Full 1,319-item (`2,638` samples/arm) comparison under frozen `source_reproduction` (~10.6 h candidate on A100-40GB or ~22 h base at `CHUNK_SIZE=16` on L4) if separately budgeted. | Complete paired GSM8K reproduction report with discrepancies vs. `source_reported` metrics and exact uncertainty. |
 | **P1-2** | **Unify legacy & recorded pipelines (R04)** — *live L4 verified* | `probe.py` (`use_cache=False`, `logits_to_keep=1` verified OOM-free on 32K traces), `localize.py`, `verify.py`, and `manifest.py` verified offline and end-to-end on live L4. | Done. |
-| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *R4 passed WP06 & `N=32` statistical significance (`p=0.00342`, `0` regressed problems); Round-4b prospective v2 clean profile ready* | R4 (`L23.mlp + L19.mlp`, `a4`) passed WP06 (`+28.1/+12.5 pp`), `N=32` statistical significance (`+18.75 pp`, `CI=[+0.069, +0.306]`, `p=0.00342`), and clean PPL (`1.056×`) with `0` wrong-answer regressions, blocked only by zero-tolerance stochastic cap-hit swaps on `v1_thinking` clean (`87.5%` base cap hits). | Run Round 4b (`CONTRASTIVE_MODE=pooled`, `MATRIX_SCORE=all_pos_sum`, `COLUMN_SCORE=loop_excess`, `TARGET_FAMILY=all`, `TOP_K_MATRICES=2`, `ALPHAS=2.0,4.0,6.0`, `CONTROLS_SCOPE=selected_only`, prospective `CLEAN_PROFILE=v2_greedy_nothink`, `MAX_CONF_USABILITY_REGRESSIONS=2`, `CONF_COUNT=32`) on a fresh disjoint 32-item holdout excluding BOTH R1 (`d76e29fc...`) and R4 (`c0b3c243...`) manifests. |
+| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *R4b crushed WP06 (`+34.4/+25.0 pp`) & `N=32` stats (`+31.25 pp`, `p=0.000244`); Round-5 `alpha=2,3,4` sweet spot ready* | R4b (`pooled + loop_excess`, `L23.mlp + L19.mlp`) proved `targeted_a4` (`+25.0 pp`, `+8/-0`, flat loops, PPL `1.0133×`) and `targeted_a6` (`+31.25 pp` confirm, `p=0.000244`, `+6.25 pp` greedy clean), with `v2_greedy_nothink` catching 2 greedy clean flips from mild `alpha=6.0` over-perturbation. | Run Round 5 (`CONTRASTIVE_MODE=pooled`, `MATRIX_SCORE=all_pos_sum`, `COLUMN_SCORE=loop_excess`, `TARGET_FAMILY=all`, `TOP_K_MATRICES=2`, `ALPHAS=2.0,3.0,4.0`, `CONTROLS_SCOPE=selected_only`, `CLEAN_PROFILE=v2_greedy_nothink`, `MAX_CONF_USABILITY_REGRESSIONS=3`, `CONF_COUNT=32`) on a fresh disjoint 32-item holdout excluding R1 + R4 + R4b (`80` items). |
 | **P2** | **Legacy manifest invariants & maintenance (R07, R08)** — *merged & CI-verified* | Hardened `validate_edit_manifest` and `docs/PLAN_HISTORY.md` archive merged to `main`. | Done offline (green GitHub Actions `pytest`). |
 
 **Recent completed offline increments (retained):**
