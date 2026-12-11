@@ -708,14 +708,20 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert 'CLEAN_PROFILE = "v2_greedy_nothink"' in all_source
     assert "MAX_CONF_USABILITY_REGRESSIONS = 3" in all_source
     assert "EXCLUDE_RUN_MANIFESTS" in all_source
+    assert '"calibrate-clean"' in all_source
+    assert "clean_calibration_report.html" in all_source
 
-    # Verify runner script syntax, telemetry completion resume guard, runtime-label, Round-2/3/4b wiring, and confirm wiring.
+    # Verify runner script syntax, telemetry completion resume guard, runtime-label, Round-2/3/4b wiring, calibrate-clean, and confirm wiring.
     assert _RUNNER_SCRIPT.is_file()
     runner_text = _RUNNER_SCRIPT.read_text(encoding="utf-8")
     assert "stage-wp01" in runner_text
     assert "render-report" in runner_text
     assert "pilot_comparison_report.html" in runner_text
     assert "discovery_comparison_report.html" in runner_text
+    assert "clean_calibration_report.html" in runner_text
+    assert "clean_calibration_summary.json" in runner_text
+    assert "stage_calibrate_clean" in runner_text
+    assert "calibrate-clean)" in runner_text
     assert "telemetry_is_completed" in runner_text
     assert "--runtime-label" in runner_text
     assert "--target-family" in runner_text

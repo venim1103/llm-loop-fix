@@ -51,7 +51,7 @@ ALLOW_JSONL_SHRINK=${ALLOW_JSONL_SHRINK:-0}
 usage() {
     local code=${1:-2}
     cat <<'EOF' >&2
-Usage: scripts/run_native_gpu.sh <doctor|hydrate|stage|pilot|discovery|mirror|status>
+Usage: scripts/run_native_gpu.sh <doctor|hydrate|stage|pilot|discovery|calibrate-clean|mirror|status>
 
 Container-free runner for Google Colab (L4/A100/T4), cloud GPUs, or pure-CPU wiring tests.
 
@@ -1550,6 +1550,285 @@ PY
     printf '[Native] Discovery summary written -> %s\n' "$RUN_DIR/wp07_discovery_summary.md"
 }
 
+clean_calibration_manifest_matches() {
+    local clean_dir=$1
+    local clean_rec="$clean_dir/clean_corpus_receipt.json"
+    [[ -s "$clean_rec" ]] || return 1
+    PYTHONPATH="$REPO_ROOT/src${PYTHONPATH:+:$PYTHONPATH}" "$PYTHON_BIN" - \
+        "$clean_dir" "$EFFECTIVE_BACKEND" "$EFFECTIVE_BACKEND_VERSION" \
+        "$EFFECTIVE_DTYPE" "$EFFECTIVE_MAX_NEW" "$EFFECTIVE_MAX_LEN" "$CLEAN_PROFILE" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+from llm_loop_fix.prepare import V2_CLEAN_MAX_NEW_TOKENS
+from llm_loop_fix.records import EvaluationRunIdentity
+
+clean_dir_raw, backend, backend_version, dtype, max_new_raw, max_len_raw, clean_profile = sys.argv[1:8]
+try:
+    clean_dir = Path(clean_dir_raw)
+    crec = json.loads((clean_dir / "clean_corpus_receipt.json").read_text(encoding="utf-8"))
+    if crec.get("record_type") != "prepared_clean_corpus":
+        raise SystemExit(1)
+    if crec.get("clean_profile", "v1_thinking") != clean_profile:
+        raise SystemExit(1)
+    cart = crec.get("artifact")
+    if not isinstance(cart, dict):
+        raise SystemExit(1)
+    c_run_path = clean_dir / "run.json"
+    c_prompts_path = clean_dir / "prompts.json"
+    if not c_run_path.is_file() or not c_prompts_path.is_file():
+        raise SystemExit(1)
+    if hashlib.sha256(c_prompts_path.read_bytes()).hexdigest() != cart.get("prompts_sha256"):
+        raise SystemExit(1)
+    c_ident = EvaluationRunIdentity.from_json(
+        c_run_path.read_text(encoding="utf-8"),
+        expected_sha256=cart.get("run_sha256"),
+        max_bytes=64 * 1048576,
+    )
+    cp = c_ident.profile
+    expected_clean_max_new = (
+        min(int(max_new_raw), V2_CLEAN_MAX_NEW_TOKENS)
+        if clean_profile == "v2_greedy_nothink"
+        else int(max_new_raw)
+    )
+    expected_clean_thinking = clean_profile != "v2_greedy_nothink"
+    expected_clean_temp = 0.0 if clean_profile == "v2_greedy_nothink" else 0.6
+    if (
+        cp.backend != backend
+        or cp.backend_version != backend_version
+        or cp.dtype != dtype
+        or cp.max_new_tokens != expected_clean_max_new
+        or cp.max_model_len != int(max_len_raw)
+        or cp.thinking != expected_clean_thinking
+        or cp.temperature != expected_clean_temp
+    ):
+        raise SystemExit(1)
+except SystemExit:
+    raise
+except Exception:
+    raise SystemExit(1)
+PY
+}
+
+stage_calibrate_clean() {
+    require_dir "BASE_MODEL_DIR" "$BASE_MODEL_DIR"
+    require_dir "EDITED_MODEL_DIR" "$EDITED_MODEL_DIR"
+    resolve_mode_settings
+    stage_hydrate
+    stage_doctor
+
+    local cal_dir="$RUN_DIR/clean_calibration"
+    local clean_dir="$cal_dir/clean_reference"
+    local ppl_dir="$cal_dir/perplexity"
+    mkdir -p "$cal_dir" "$clean_dir" "$ppl_dir"
+
+    if clean_calibration_manifest_matches "$clean_dir"; then
+        printf '[Native] Reusing verified clean-calibration corpus manifest: %s (profile=%s)\n' "$clean_dir" "$CLEAN_PROFILE"
+    else
+        local git_commit
+        git_commit=$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || printf '%040d' 0)
+        local clean_args=(
+            prepare-clean-corpus
+            --builtin-mit-corpus
+            --output-dir "$clean_dir"
+            --tokenizer "$BASE_MODEL_DIR"
+            --backend "$EFFECTIVE_BACKEND"
+            --backend-version "$EFFECTIVE_BACKEND_VERSION"
+            --dtype "$EFFECTIVE_DTYPE"
+            --max-new-tokens "$EFFECTIVE_MAX_NEW"
+            --max-model-len "$EFFECTIVE_MAX_LEN"
+            --clean-profile "$CLEAN_PROFILE"
+            --git-commit "$git_commit"
+        )
+        if [[ "$ALLOW_UNPINNED_CHAT_TEMPLATE" == "1" ]]; then
+            clean_args+=(--allow-unpinned-chat-template)
+        fi
+        printf '[Native] prepare-clean-corpus (calibration, profile=%s) -> %s\n' "$CLEAN_PROFILE" "$clean_dir"
+        HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${clean_args[@]}" >/dev/null
+    fi
+    stage_mirror
+
+    local clean_rec="$clean_dir/clean_corpus_receipt.json"
+    local clean_sha clean_prompts_sha
+    clean_sha=$(read_json_field "$clean_rec" "artifact.run_sha256")
+    clean_prompts_sha=$(read_json_field "$clean_rec" "artifact.prompts_sha256")
+
+    generate_and_grade "$clean_dir/run.json" "$clean_sha" "$clean_dir/prompts.json" "$clean_prompts_sha" "$BASE_MODEL_DIR" "base" "$cal_dir"
+    generate_and_grade "$clean_dir/run.json" "$clean_sha" "$clean_dir/prompts.json" "$clean_prompts_sha" "$EDITED_MODEL_DIR" "wp01_replay" "$cal_dir"
+
+    if [[ "$MEASURE_PPL" == "1" ]]; then
+        if ! perplexity_cache_matches "$ppl_dir/base.perplexity.json" "$clean_sha"; then
+            printf '[Native] measure-perplexity candidate=base -> %s\n' "$ppl_dir/base.perplexity.json"
+            HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli measure-perplexity \
+                --run-manifest "$clean_dir/run.json" \
+                --expected-run-sha256 "$clean_sha" \
+                --expected-prompt-contexts "$clean_dir/prompts.json" \
+                --expected-prompt-contexts-sha256 "$clean_prompts_sha" \
+                --model "$BASE_MODEL_DIR" \
+                --envelope profile \
+                --device "$EFFECTIVE_DEVICE" \
+                --output-json "$ppl_dir/base.perplexity.json" >/dev/null
+        fi
+        if ! perplexity_cache_matches "$ppl_dir/wp01_replay.perplexity.json" "$clean_sha"; then
+            printf '[Native] measure-perplexity candidate=wp01_replay -> %s\n' "$ppl_dir/wp01_replay.perplexity.json"
+            HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli measure-perplexity \
+                --run-manifest "$clean_dir/run.json" \
+                --expected-run-sha256 "$clean_sha" \
+                --expected-prompt-contexts "$clean_dir/prompts.json" \
+                --expected-prompt-contexts-sha256 "$clean_prompts_sha" \
+                --model "$EDITED_MODEL_DIR" \
+                --envelope profile \
+                --device "$EFFECTIVE_DEVICE" \
+                --output-json "$ppl_dir/wp01_replay.perplexity.json" >/dev/null
+        fi
+    fi
+
+    local rep_args=(
+        render-report
+        --run-manifest "$clean_dir/run.json"
+        --expected-run-sha256 "$clean_sha"
+        --expected-prompt-contexts "$clean_dir/prompts.json"
+        --expected-prompt-contexts-sha256 "$clean_prompts_sha"
+        --baseline-generations "$cal_dir/base.graded.jsonl"
+        --baseline-candidate-id base
+        --candidate-generations "$cal_dir/wp01_replay.graded.jsonl"
+        --candidate-id wp01_replay
+        --output-html "$cal_dir/clean_calibration_report.html"
+        --output-md "$cal_dir/clean_calibration_report.md"
+        --output-json "$cal_dir/clean_calibration_report.receipt.json"
+        --envelope profile
+        --title "Clean Preservation Calibration (${CLEAN_PROFILE}) — Base vs. WP01 Replay (p50c)"
+    )
+    if [[ "$MEASURE_PPL" == "1" && -s "$ppl_dir/base.perplexity.json" && -s "$ppl_dir/wp01_replay.perplexity.json" ]]; then
+        rep_args+=(
+            --baseline-perplexity "$ppl_dir/base.perplexity.json"
+            --candidate-perplexity "$ppl_dir/wp01_replay.perplexity.json"
+        )
+    fi
+    printf '[Native] render-report -> %s\n' "$cal_dir/clean_calibration_report.html"
+    run_cli "${rep_args[@]}" >/dev/null
+
+    "$PYTHON_BIN" - "$cal_dir" "$CLEAN_PROFILE" "$clean_sha" "$ppl_dir/base.perplexity.json" "$ppl_dir/wp01_replay.perplexity.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+cal_dir = Path(sys.argv[1])
+clean_profile = sys.argv[2]
+clean_sha = sys.argv[3]
+base_ppl_path = Path(sys.argv[4])
+cand_ppl_path = Path(sys.argv[5])
+
+def load_jsonl(path: Path):
+    out = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            rec = json.loads(line)
+            out[(rec["key"]["item_id"], rec["key"]["sample_index"])] = rec
+    return out
+
+base = load_jsonl(cal_dir / "base.graded.jsonl")
+cand = load_jsonl(cal_dir / "wp01_replay.graded.jsonl")
+if set(base) != set(cand):
+    raise SystemExit("Mismatched sample keys in clean calibration JSONLs")
+
+rescued = []
+regressed = []
+usable_rescues = []
+usable_regressions = []
+base_correct = 0
+cand_correct = 0
+base_usable = 0
+cand_usable = 0
+for key in sorted(base):
+    b, c = base[key], cand[key]
+    bc = b["quality"]["correctness"] is True
+    cc = c["quality"]["correctness"] is True
+    bu = b["quality"]["usability"] == "usable"
+    cu = c["quality"]["usability"] == "usable"
+    base_correct += int(bc)
+    cand_correct += int(cc)
+    base_usable += int(bu)
+    cand_usable += int(cu)
+    detail = {
+        "item_id": key[0],
+        "sample_index": key[1],
+        "base_correct": bc,
+        "cand_correct": cc,
+        "base_usable": b["quality"]["usability"],
+        "cand_usable": c["quality"]["usability"],
+        "base_finish": b["finish_reason"],
+        "cand_finish": c["finish_reason"],
+        "base_tokens": len(b.get("generated_token_ids", [])),
+        "cand_tokens": len(c.get("generated_token_ids", [])),
+        "base_rep": bool(b["health"]["repetition_detected"]),
+        "cand_rep": bool(c["health"]["repetition_detected"]),
+    }
+    if not bc and cc:
+        rescued.append(detail)
+    elif bc and not cc:
+        regressed.append(detail)
+    if not bu and cu:
+        usable_rescues.append(detail)
+    elif bu and not cu:
+        usable_regressions.append(detail)
+
+n = len(base)
+base_ppl = None
+cand_ppl = None
+ppl_ratio = None
+if base_ppl_path.is_file() and cand_ppl_path.is_file():
+    base_ppl = float(json.loads(base_ppl_path.read_text(encoding="utf-8"))["clean_perplexity"])
+    cand_ppl = float(json.loads(cand_ppl_path.read_text(encoding="utf-8"))["clean_perplexity"])
+    ppl_ratio = cand_ppl / base_ppl
+
+summary = {
+    "record_type": "clean_preservation_calibration_summary",
+    "schema_version": 1,
+    "claim_scope": "clean_preservation_calibration_only",
+    "contains_benchmark_text": False,
+    "repair_acceptance_validated": False,
+    "clean_profile": clean_profile,
+    "clean_run_sha256": clean_sha,
+    "baseline_candidate_id": "base",
+    "candidate_id": "wp01_replay",
+    "paired_samples": n,
+    "baseline_correct": base_correct,
+    "candidate_correct": cand_correct,
+    "baseline_accuracy": base_correct / n if n else 0.0,
+    "candidate_accuracy": cand_correct / n if n else 0.0,
+    "net_accuracy_gain": (cand_correct - base_correct) / n if n else 0.0,
+    "rescued": len(rescued),
+    "regressed": len(regressed),
+    "baseline_usable": base_usable,
+    "candidate_usable": cand_usable,
+    "usable_rescues": len(usable_rescues),
+    "usable_regressions": len(usable_regressions),
+    "baseline_clean_perplexity": base_ppl,
+    "candidate_clean_perplexity": cand_ppl,
+    "clean_perplexity_ratio": ppl_ratio,
+    "correctness_regressions_detail": regressed,
+    "usability_regressions_detail": usable_regressions,
+    "correctness_rescues_detail": rescued,
+}
+out_path = cal_dir / "clean_calibration_summary.json"
+out_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+print(
+    f"[Native] Clean calibration ({clean_profile}, N={n}): "
+    f"base={base_correct}/{n} ({summary['baseline_accuracy']*100:.2f}%) -> "
+    f"wp01_replay={cand_correct}/{n} ({summary['candidate_accuracy']*100:.2f}%) "
+    f"(delta={summary['net_accuracy_gain']*100:+.2f} pp, +{len(rescued)}/-{len(regressed)} corr, "
+    f"+{len(usable_rescues)}/-{len(usable_regressions)} usable"
+    + (f", PPL ratio={ppl_ratio:.4f}x)" if ppl_ratio is not None else ")")
+)
+print(f"[Native] Clean calibration summary -> {out_path}")
+PY
+    stage_mirror
+    printf '[Native] Clean calibration HTML dashboard -> %s\n' "$cal_dir/clean_calibration_report.html"
+}
+
 stage_status() {
     printf 'Native Run Directory: %s (MODE=%s)\n' "$RUN_DIR" "$MODE"
     if [[ -n "$DRIVE_DIR" ]]; then
@@ -1561,6 +1840,8 @@ stage_status() {
         "$RUN_DIR/wp01_stage_receipt.json" \
         "$RUN_DIR/pilot/pilot_receipt.json" \
         "$RUN_DIR/pilot/pilot_comparison_report.html" \
+        "$RUN_DIR/clean_calibration/clean_calibration_summary.json" \
+        "$RUN_DIR/clean_calibration/clean_calibration_report.html" \
         "$RUN_DIR/splits/splits_receipt.json" \
         "$RUN_DIR/trial_grid/trial_candidates_receipt.json" \
         "$RUN_DIR/selection_artifact.json" \
@@ -1581,6 +1862,7 @@ case "${1:-}" in
     stage) stage_wp01 ;;
     pilot) stage_pilot ;;
     discovery) stage_discovery ;;
+    calibrate-clean) stage_calibrate_clean ;;
     mirror) stage_mirror ;;
     status) stage_status ;;
     -h|--help) usage 0 ;;
