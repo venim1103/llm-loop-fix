@@ -1086,8 +1086,8 @@ stage_discovery() {
             printf '[Native] Removing incomplete trial staging directory before retry: %s\n' "$trial_dir/trials"
             rm -rf "$trial_dir/trials"
         fi
-        printf '[Native] localize-candidates device=%s target_family=%s matrix_score=%s column_score=%s contrastive=%s(w=%s) alphas=%s -> %s\n' \
-            "$EFFECTIVE_DEVICE" "$TARGET_FAMILY" "$MATRIX_SCORE" "$COLUMN_SCORE" "$CONTRASTIVE_MODE" "$ONSET_WINDOW" "$ALPHAS" "$trial_dir"
+        printf '[Native] localize-candidates device=%s target_family=%s top_k_matrices=%s matrix_score=%s column_score=%s contrastive=%s(w=%s) alphas=%s -> %s\n' \
+            "$EFFECTIVE_DEVICE" "$TARGET_FAMILY" "$TOP_K_MATRICES" "$MATRIX_SCORE" "$COLUMN_SCORE" "$CONTRASTIVE_MODE" "$ONSET_WINDOW" "$ALPHAS" "$trial_dir"
         HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${loc_args[@]}" >/dev/null
         stage_mirror
     fi

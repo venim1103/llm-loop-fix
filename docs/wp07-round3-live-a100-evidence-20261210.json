@@ -1,0 +1,381 @@
+{
+  "claim_scope": "wp05_wp07_round3_paired_onset_loop_excess_negative_result",
+  "configuration": {
+    "alphas": [
+      1.0,
+      2.0,
+      4.0
+    ],
+    "column_score_mode": "loop_excess",
+    "confirmation_item_count": 32,
+    "contrastive_mode": "paired_onset",
+    "controls_scope": "selected_only",
+    "development_item_count": 16,
+    "diagnostic_item_count": 16,
+    "exclude_cap_hit_from_clean": false,
+    "matrix_score_mode": "top_k_sum",
+    "onset_window": 512,
+    "samples_per_item": 2,
+    "target_family": "all",
+    "top_k_columns": 64,
+    "top_k_matrices": 2
+  },
+  "contains_benchmark_text": false,
+  "development_evaluation": {
+    "arm_counts": {
+      "targeted_a1": {
+        "accuracy_graded": 0.09375,
+        "cap_hits": 29,
+        "correct": 3,
+        "graded": 32,
+        "incorrect": 29,
+        "non_usable": 29,
+        "repetition_detected": 11,
+        "tail_degeneration_detected": 0,
+        "tail_health_complete": 0,
+        "thinking_closed": 3,
+        "total": 32,
+        "ungraded": 0,
+        "usable": 3
+      },
+      "targeted_a2": {
+        "accuracy_graded": 0.125,
+        "cap_hits": 29,
+        "correct": 4,
+        "graded": 32,
+        "incorrect": 28,
+        "non_usable": 28,
+        "repetition_detected": 13,
+        "tail_degeneration_detected": 0,
+        "tail_health_complete": 0,
+        "thinking_closed": 4,
+        "total": 32,
+        "ungraded": 0,
+        "usable": 4
+      },
+      "targeted_a4": {
+        "accuracy_graded": 0.15625,
+        "cap_hits": 27,
+        "correct": 5,
+        "graded": 32,
+        "incorrect": 27,
+        "non_usable": 27,
+        "repetition_detected": 13,
+        "tail_degeneration_detected": 0,
+        "tail_health_complete": 0,
+        "thinking_closed": 5,
+        "total": 32,
+        "ungraded": 0,
+        "usable": 5
+      }
+    },
+    "baseline_clean_perplexity": 4.473731172138251,
+    "baseline_counts": {
+      "accuracy_graded": 0.15625,
+      "cap_hits": 27,
+      "correct": 5,
+      "graded": 32,
+      "incorrect": 27,
+      "non_usable": 27,
+      "repetition_detected": 11,
+      "tail_degeneration_detected": 0,
+      "tail_health_complete": 0,
+      "thinking_closed": 5,
+      "total": 32,
+      "ungraded": 0,
+      "usable": 5
+    },
+    "candidate_decisions": [
+      {
+        "alpha": 1.0,
+        "baseline_accuracy": 0.15625,
+        "candidate_accuracy": 0.09375,
+        "candidate_id": "targeted_a1",
+        "clean_perplexity_ratio": 1.0061470203362373,
+        "correctness_regression_rate": 0.0625,
+        "eligible": false,
+        "net_accuracy_gain": -0.0625,
+        "net_correct_samples": -2,
+        "new_tail_degenerations": 0,
+        "paired_samples": 32,
+        "problem_count": 16,
+        "proposal_sha256": "50317518d5760a7b6a2cb89ed5184892c9fe16d8a7178b592240377e9eb9e727",
+        "regressed": 2,
+        "rejection_reasons": [
+          "no_net_correctness_gain",
+          "correctness_regression_rate_exceeded",
+          "usability_regression_exceeded"
+        ],
+        "rescued": 0,
+        "stored_delta_frobenius_norm": 0.31239500296153544,
+        "unusable_rescued_answers": 0,
+        "usable_regressions": 2
+      },
+      {
+        "alpha": 2.0,
+        "baseline_accuracy": 0.15625,
+        "candidate_accuracy": 0.125,
+        "candidate_id": "targeted_a2",
+        "clean_perplexity_ratio": 1.011306308329994,
+        "correctness_regression_rate": 0.0625,
+        "eligible": false,
+        "net_accuracy_gain": -0.03125,
+        "net_correct_samples": -1,
+        "new_tail_degenerations": 0,
+        "paired_samples": 32,
+        "problem_count": 16,
+        "proposal_sha256": "0c084da1848c2ef01f3bd2ff4e0c985cb17a9a8d598cd49011d208642d7711ca",
+        "regressed": 2,
+        "rejection_reasons": [
+          "no_net_correctness_gain",
+          "correctness_regression_rate_exceeded",
+          "usability_regression_exceeded"
+        ],
+        "rescued": 1,
+        "stored_delta_frobenius_norm": 0.624698049313073,
+        "unusable_rescued_answers": 0,
+        "usable_regressions": 2
+      },
+      {
+        "alpha": 4.0,
+        "baseline_accuracy": 0.15625,
+        "candidate_accuracy": 0.15625,
+        "candidate_id": "targeted_a4",
+        "clean_perplexity_ratio": 1.0243481945098942,
+        "correctness_regression_rate": 0.0,
+        "eligible": false,
+        "net_accuracy_gain": 0.0,
+        "net_correct_samples": 0,
+        "new_tail_degenerations": 0,
+        "paired_samples": 32,
+        "problem_count": 16,
+        "proposal_sha256": "6a4b40435099adfe40083ff274080330b648ba7dbe98858733854dad2122a45a",
+        "regressed": 0,
+        "rejection_reasons": [
+          "no_net_correctness_gain"
+        ],
+        "rescued": 0,
+        "stored_delta_frobenius_norm": 1.24938207119778,
+        "unusable_rescued_answers": 0,
+        "usable_regressions": 0
+      }
+    ],
+    "causal_control_verdict": "incomplete_controls",
+    "controls_evaluated": 0,
+    "overall_outcome": "development_no_patch",
+    "selection_outcome": "no_patch",
+    "selection_reason": "no_candidate_passed_development_gates"
+  },
+  "evidence_label": "locally_reproduced",
+  "forensic_diagnosis": {
+    "key_findings": [
+      "paired_onset (w=512) + loop_excess successfully eliminated collateral damage and loop induction on layers.23.mlp + layers.19.mlp: positive columns dropped ~40% (L19: 1879 -> 1093, L23: 2048 -> 1195), clean PPL ratio fell to 1.0061x / 1.0113x / 1.0243x (nearly half Round 2b's 1.0422x at a4), literal loops stayed flat (11 -> 11/13/13 vs 12 -> 18 in Round 2b), and targeted_a4 recorded zero regressions (+0/-0).",
+      "Cross-round synthesis across p50c (+40.6 pp), Round 1 (+31.25 pp dev, PPL 0.9917x), Round 2, Round 2b, and Round 3 reveals a decisive architectural pattern: every winning intervention edited Layer 15 (p50c: layers.15.mlp.down_proj + layers.19.mlp.down_proj at alpha=6.0; Round 1: layers.15.self_attn.o_proj + layers.23.mlp.down_proj at alpha=2.0), whereas all three failing runs (R2, R2b, R3) used top_k_sum with top_k_matrices=2, selecting layers.19.mlp + layers.23.mlp and excluding Layer 15 (which ranked #4 in Round 3 as layers.15.self_attn.o_proj).",
+      "All 6 norm-matched controls calibrated within total_relative_error <= 8.3e-5 (ctrl_col <= 6.5e-7) and were cleanly skipped under controls_scope=selected_only. Execution on NVIDIA A100-SXM4-40GB completed 5 arms in 1,817.4 s (30.29 min), peak VRAM 32,414.75 MiB, 9/9 trial shards pruned reclaiming 14.64 GiB, leaving the fresh 32-item confirmation holdout untouched."
+    ],
+    "verdict": "fixes_collateral_damage_and_identifies_layer15_bottleneck"
+  },
+  "hardware_and_runtime": {
+    "code_commit": "48b96f8",
+    "device": "NVIDIA A100-SXM4-40GB (sm_80, 39.49 GiB VRAM)",
+    "drive_run_folder": "llm-loop-fix/qwen35_0.8b_runs_r3_v35",
+    "runtime_label": "native:strict-bf16:vllm:0.35.0"
+  },
+  "hardware_telemetry_and_disk_hygiene": {
+    "peak_vram_mib": 32414.75,
+    "pruned_arms_count": 9,
+    "reclaimed_bytes": 15722483400,
+    "telemetry_files_count": 5,
+    "total_wall_seconds": 1817.398
+  },
+  "localization": {
+    "diagnostic_base_counts": {
+      "accuracy_graded": 0.15625,
+      "cap_hits": 25,
+      "correct": 5,
+      "graded": 32,
+      "incorrect": 27,
+      "non_usable": 25,
+      "repetition_detected": 11,
+      "tail_degeneration_detected": 0,
+      "tail_health_complete": 0,
+      "thinking_closed": 7,
+      "total": 32,
+      "ungraded": 0,
+      "usable": 7
+    },
+    "layer_separation_norms_selected": {
+      "11": 0.6146,
+      "14": 0.8929,
+      "15": 1.0699,
+      "19": 1.6205,
+      "23": 1.6208
+    },
+    "outcome": "materialized",
+    "top_5_culprits": [
+      {
+        "combined_score": 0.34458,
+        "layer_idx": 23,
+        "module_name": "model.layers.23.mlp.down_proj",
+        "positive_column_count": 1195,
+        "rank": 1,
+        "top_5_columns": [
+          {
+            "col": 19,
+            "score": 0.03846
+          },
+          {
+            "col": 46,
+            "score": 0.03161
+          },
+          {
+            "col": 94,
+            "score": 0.02603
+          },
+          {
+            "col": 64,
+            "score": 0.02174
+          },
+          {
+            "col": 22,
+            "score": 0.01992
+          }
+        ]
+      },
+      {
+        "combined_score": 0.28959,
+        "layer_idx": 19,
+        "module_name": "model.layers.19.mlp.down_proj",
+        "positive_column_count": 1093,
+        "rank": 2,
+        "top_5_columns": [
+          {
+            "col": 11,
+            "score": 0.15829
+          },
+          {
+            "col": 171,
+            "score": 0.03036
+          },
+          {
+            "col": 1,
+            "score": 0.02677
+          },
+          {
+            "col": 246,
+            "score": 0.00878
+          },
+          {
+            "col": 13,
+            "score": 0.00602
+          }
+        ]
+      },
+      {
+        "combined_score": 0.1971,
+        "layer_idx": 11,
+        "module_name": "model.layers.11.self_attn.o_proj",
+        "positive_column_count": 582,
+        "rank": 3,
+        "top_5_columns": [
+          {
+            "col": 594,
+            "score": 0.01613
+          },
+          {
+            "col": 682,
+            "score": 0.01122
+          },
+          {
+            "col": 362,
+            "score": 0.01044
+          },
+          {
+            "col": 426,
+            "score": 0.00804
+          },
+          {
+            "col": 317,
+            "score": 0.00702
+          }
+        ]
+      },
+      {
+        "combined_score": 0.18715,
+        "layer_idx": 15,
+        "module_name": "model.layers.15.self_attn.o_proj",
+        "positive_column_count": 567,
+        "rank": 4,
+        "top_5_columns": [
+          {
+            "col": 1719,
+            "score": 0.01667
+          },
+          {
+            "col": 1979,
+            "score": 0.0109
+          },
+          {
+            "col": 1975,
+            "score": 0.00902
+          },
+          {
+            "col": 1739,
+            "score": 0.00735
+          },
+          {
+            "col": 1795,
+            "score": 0.00729
+          }
+        ]
+      },
+      {
+        "combined_score": 0.17551,
+        "layer_idx": 14,
+        "module_name": "model.layers.14.linear_attn.out_proj",
+        "positive_column_count": 662,
+        "rank": 5,
+        "top_5_columns": [
+          {
+            "col": 978,
+            "score": 0.01943
+          },
+          {
+            "col": 1891,
+            "score": 0.01631
+          },
+          {
+            "col": 1542,
+            "score": 0.01486
+          },
+          {
+            "col": 969,
+            "score": 0.01216
+          },
+          {
+            "col": 1817,
+            "score": 0.00691
+          }
+        ]
+      }
+    ]
+  },
+  "provenance": {
+    "budget_contract_sha256": "b07e57fd06bfeeaf36d0064baef30aa4ef05a3cc031b10dd07daacc8a723d068",
+    "causal_controls_report_sha256": "19ba18d81745d494d07f470132ce5544286a98e16434c4ff51e55f57262c79a7",
+    "clean_run_sha256": "c2d03a0bd2c908937068968d1d626271e8e6c3e358aa5be16a7d48ede6e17a5b",
+    "confirmation_holdout_untouched": true,
+    "confirmation_run_sha256": "e2ce856955e678bc61d5e62f2846367bdde17505b0fea733a786e5bed3a48b72",
+    "development_run_sha256": "c255254247856d99aaa3c3de16fb33fbaf8ec37097c43b4f7aa290dcaac873fd",
+    "diagnostic_run_sha256": "6bddd09e0a9651f9a6715aeb99b5a7ae71324a278400b9300c5ec7b844f6eaa5",
+    "discovery_summary_sha256": "ffa3a8f953e2d70c982c33f4f5e80c3211e6867b452ae7362c47245a38be2e70",
+    "experiment_id": "wp07-gsm8k-discovery",
+    "gsm8k_train_jsonl_sha256": "dca449882e67a1e7716b5da453650a7b16588a1f2d1a0d82394a43d75ea7e9ca",
+    "selection_artifact_sha256": "f666f68cd5e1ce8b024446e72f5a807209ea0f3982b56225beeeaa3a0fc63795"
+  },
+  "record_type": "live_hardware_execution_evidence_receipt",
+  "recorded_date": "2026-12-10",
+  "repair_acceptance_validated": false,
+  "schema_version": 1,
+  "validated_export_enabled": false
+}

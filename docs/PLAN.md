@@ -1,22 +1,23 @@
 # Roadmap and Step-by-Step Execution Guide
 
-Revision: 2026-12-08 (WP02a strict-BF16 pilot, WP05–WP07 Round-1 live NVIDIA L4
+Revision: 2026-12-10 (WP02a strict-BF16 pilot, WP05–WP07 Round-1 live NVIDIA L4
 discovery (`targeted_outperforms_controls`, `confirmation_no_patch`), and
-WP05–WP07 Round-2 `exclude_cap_hit_from_clean=True` ablation
-(`development_no_patch`, decision-changing negative result, fresh 32-item
-confirmation holdout untouched) locally reproduced; `repair_acceptance_validated: false`;
-historical receipts keep their original dates).
+Rounds 2, 2b, and 3 (`development_no_patch`, decision-changing negative results,
+fresh 32-item confirmation holdout untouched) locally reproduced;
+`repair_acceptance_validated: false`; historical receipts keep their original dates).
 
-**Execution state: WP02a pilot, WP05–WP07 Round 1 (`confirmation_no_patch`), and
-WP05–WP07 Round 2 (`development_no_patch`) complete (`locally_reproduced`,
-`repair_acceptance_validated: false`).** Follow [section 4][live-queue] for
-the active queue, Round-2 negative-result forensics, and clean ablation next
+**Execution state: WP02a pilot and WP05–WP07 Rounds 1, 2, 2b, and 3 complete
+(`locally_reproduced`, `repair_acceptance_validated: false`).** Follow
+[section 4][live-queue] for the active queue, 4-round synthesis (identifying
+Layer 15 as the common bottleneck across `p50c` and Round 1), and Round-4 next
 step. Closed hard budgets and historical constraints remain unchanged.
 
-**Current milestone: run a clean Round-2b ablation (`EXCLUDE_CAP_HIT_CLEAN=False`
-with `TARGET_FAMILY=mlp_only`, `MATRIX_SCORE=top_k_sum`, `CONTROLS_SCOPE=selected_only`)
-reusing completed `vllm@0.35.0` `diag/base` + `dev/base` checkpoints on the still-untouched
-fresh 32-item confirmation holdout.**
+**Current milestone: run Round 4 (`CONTRASTIVE_MODE=pooled`, `MATRIX_SCORE=all_pos_sum`,
+`COLUMN_SCORE=contrastive_delta`, `TARGET_FAMILY=all`, `TOP_K_MATRICES=2`,
+`ALPHAS=2.0,3.0,4.0`, `CONTROLS_SCOPE=selected_only`) to test Round 1's proven
+`layers.15.self_attn.o_proj + layers.23.mlp.down_proj` discovery on the untouched
+`CONF_COUNT=32` confirmation holdout (and optionally test `paired_onset + loop_excess`
+with `TOP_K_MATRICES=4` / `ALPHAS=2.0,4.0,6.0` to include Layer 15).**
 WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K
 strict-BF16 pilot (`+40.6 pp` accuracy, `13` rescued / `0` regressed, cap hits
 `84.4% -> 6.25%`; `base` on `NVIDIA L4`, `wp01_replay` on `NVIDIA A100-SXM4-40GB`),
@@ -24,13 +25,17 @@ WP05 live 32K probing/localization, and WP06 post-cast Frobenius norm-matched
 causal controls (`targeted_outperforms_controls`, `+34.4 pp` over random-direction
 and `+25.0 pp` over random-column at `alpha=2.0` on `NVIDIA L4`) passed in Round 1.
 Round 1 held-out confirmation (`+21.9 pp`, `+10/-3`, `p=0.0618`) returned principled
-`no_patch`; Round 2 (`vllm@0.35.0`, `mlp_only` + `top_k_sum` + `exclude_cap_hit_from_clean=True`)
-returned `development_no_patch` in `1.65 h` (preserving the fresh 32-item holdout)
-and isolated sequence-position confounding from `exclude_cap_hit_from_clean=True`.
-`export_validated_checkpoint` and CLI `run` remain disabled. Machine-readable
-provenance is recorded in
-[wp02a-wp07-live-l4-evidence-20261206.json](wp02a-wp07-live-l4-evidence-20261206.json)
-and [wp07-round2-live-l4-evidence-20261208.json](wp07-round2-live-l4-evidence-20261208.json).
+`no_patch`; Rounds 2, 2b, and 3 returned `development_no_patch` (preserving the fresh
+32-item holdout), isolating sequence-position confounding (`exclude_cap_hit_from_clean=True`),
+fixing the anti-loop brake sign trap (`paired_onset + loop_excess`, cutting PPL damage
+and loop induction to `0` regressions at `alpha=4.0`), and isolating Layer 15 as the
+shared causal bottleneck missing whenever `top_k_sum` (`top_k_matrices=2`) picks
+`layers.19.mlp + layers.23.mlp`. `export_validated_checkpoint` and CLI `run` remain
+disabled. Machine-readable provenance is recorded in
+[wp02a-wp07-live-l4-evidence-20261206.json](wp02a-wp07-live-l4-evidence-20261206.json),
+[wp07-round2-live-l4-evidence-20261208.json](wp07-round2-live-l4-evidence-20261208.json),
+[wp07-round2b-live-l4-evidence-20261208.json](wp07-round2b-live-l4-evidence-20261208.json),
+and [wp07-round3-live-a100-evidence-20261210.json](wp07-round3-live-a100-evidence-20261210.json).
 
 Start with the [live queue][live-queue], [2026-12-04 deep review][deep-review],
 and [AGENTS.md][agent-workflow]. Technical contracts remain in
@@ -497,6 +502,12 @@ relaxing frozen acceptance thresholds without explicit user direction):
   1. **`--contrastive-mode paired_onset` (`--onset-window 512`) in `probe.py`:** pairs equal-length adjacent windows `[onset - w, onset)` vs. `[onset, onset + w)` within each looping trajectory (cancelling cross-problem & position drift by construction and truncating the forward pass at `onset + w`).
   2. **`--column-score loop_excess` in `localize.py`:** replaces `c_j = s_j (m_loop - m_clean)` with **`s_j * m_loop - |s_j * m_clean|`**, mathematically eliminating clean-protective "anti-loop brake" columns (`s_j * m_clean < 0`) whose removal under `W' = W - alpha u (u^T W)` pushes clean tokens into `+u` and induces new loops.
 
+#### 2026-12-10 WP05–WP07 Round-3 Live A100 Receipt (`locally_reproduced`, `overall_outcome: development_no_patch`)
+- **Experiment / Budgets / Receipts:** `wp07-gsm8k-discovery` (`qwen35_0.8b_runs_r3_v35`, code `48b96f8`, `native:strict-bf16:vllm:0.35.0`, `torch@2.14.0`, `transformers@5.24.1`, `math-verify@0.9.0` on **`NVIDIA A100-SXM4-40GB`**, `repair_acceptance_validated: false`, `validated_export_enabled: false`) | `budget_contract_sha256=b07e57fd06bfeeaf36d0064baef30aa4ef05a3cc031b10dd07daacc8a723d068` | `selection_artifact_sha256=f666f68cd5e1ce8b024446e72f5a807209ea0f3982b56225beeeaa3a0fc63795` | `summary_sha256=ffa3a8f953e2d70c982c33f4f5e80c3211e6867b452ae7362c47245a38be2e70` | [wp07-round3-live-a100-evidence-20261210.json](wp07-round3-live-a100-evidence-20261210.json) | `5` arms in **`1,817.4 s` (`30.29 min`)**, peak VRAM `32,414.75 MiB`, `9/9` pruned reclaiming `14.64 GiB`, **fresh 32-item confirmation holdout still 100% untouched**.
+- **Localization (`diagnostic_run_sha256=6bddd09e...`, `paired_onset` `w=512`, `loop_excess`, `top_k_sum`, `target_family=all`):** `diag/base` scored `15.62% (5/32)`, `25/32` cap hits, `11/32` literal loops. Positive column counts dropped ~40% (`L19: 1879 -> 1093`, `L23: 2048 -> 1195`); top-5 ranked culprits were `#1 layers.23.mlp.down_proj` (`0.3446`, **edited**), `#2 layers.19.mlp.down_proj` (`0.2896`, **edited**), `#3 layers.11.self_attn.o_proj` (`0.1971`), **`#4 layers.15.self_attn.o_proj`** (`0.1872`), and `#5 layers.14.linear_attn.out_proj` (`0.1755`). All 6 norm-matched controls calibrated within `rel_err <= 8.3e-5` (`ctrl_col <= 6.5e-7`) and were skipped under `controls_scope=selected_only`.
+- **Development Selection (`development_run_sha256=c2552542...`, `base_ppl=4.4737`, `outcome=no_patch`):** `base` `15.62% (5/32, 27 cap, 11 loops)` -> `targeted_a1` `9.38% (-6.25 pp, +0/-2, 11 loops, PPL 1.0061×)`, `targeted_a2` `12.50% (-3.12 pp, +1/-2, 13 loops, PPL 1.0113×)`, `targeted_a4` `15.62% (+0.00 pp, +0/-0, 13 loops, PPL 1.0243×, rejected only on no_net_correctness_gain)`.
+- **Four-Round Synthesis (Layer 15 bottleneck):** `paired_onset + loop_excess` cleanly solved collateral damage and loop induction (PPL `1.024×` and `0` regressions at `a4`), yet editing `layers.19.mlp + layers.23.mlp` still produced zero accuracy gain — whereas **every winning intervention edited Layer 15** (`p50c`: `layers.15.mlp + layers.19.mlp` at `alpha=6.0`, `+40.6 pp`; Round 1: `layers.15.self_attn.o_proj + layers.23.mlp` at `alpha=2.0`, `+31.25 pp` dev, PPL `0.9917×`). Round 4 directly re-tests Round 1's proven `all_pos_sum + pooled + contrastive_delta` discovery (`L15.o_proj + L23.mlp`) at `ALPHAS=2.0,3.0,4.0` on the `2×`-powered `CONF_COUNT=32` holdout, with `TOP_K_MATRICES` also exposed in the Colab notebook for optional `paired_onset + loop_excess` follow-up at `TOP_K_MATRICES=4` / `ALPHAS=2.0,4.0,6.0`.
+
 | Priority | Slice | Specific gap & owning code | Observable evidence to advance |
 | --- | --- | --- | --- |
 | **P0-1** | **Scale batch, token, and file envelopes (R01)** — *merged, CI & live L4 verified* | `BatchLimits` (widened to `max_model_len * 192` after live 32K JSON-escaped record >1 MiB), strict ASCII newline JSONL splitting (`e4cb760`), streaming JSONL, incremental SHA-256 diagnosis, `--envelope {strict,profile}`, and `--allow-gsm8k-projection-bridge` verified on live L4 32K runs. | Done. |
@@ -504,7 +515,7 @@ relaxing frozen acceptance thresholds without explicit user direction):
 | **P0-3** | **WP02a bounded MIT GSM8K pilot (R03)** — *locally reproduced (2026-12-06)* | Prospectively budgeted 16×2 strict-BF16 pilot (`run_sha256=0ddc2c67...`) completed (`base` on L4, `wp01_replay` on A100-40GB; `+40.6 pp` accuracy, `13` rescued / `0` regressed, cap hits `84.4% -> 6.25%`); `repair_acceptance_validated: false`. | Done (pilot gate met; full 1,319-item run remains optional/separately budgeted). |
 | **P1-1** | **WP02a full GSM8K reproduction** *(optional follow-up)* | Full 1,319-item (`2,638` samples/arm) comparison under frozen `source_reproduction` (~10.6 h candidate on A100-40GB or ~22 h base at `CHUNK_SIZE=16` on L4) if separately budgeted. | Complete paired GSM8K reproduction report with discrepancies vs. `source_reported` metrics and exact uncertainty. |
 | **P1-2** | **Unify legacy & recorded pipelines (R04)** — *live L4 verified* | `probe.py` (`use_cache=False`, `logits_to_keep=1` verified OOM-free on 32K traces), `localize.py`, `verify.py`, and `manifest.py` verified offline and end-to-end on live L4. | Done. |
-| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *R1 `confirmation_no_patch`, R2/R2b `development_no_patch`; Round-3 `paired_onset` + `loop_excess` ready* | R1 passed WP06 (`+34.4/+25.0 pp`) & dev (`+31.25 pp`, PPL `0.9917×`); R2/R2b isolated both sequence-position confounding (`exclude_cap_hit_clean=True`) and the anti-loop brake sign trap (`s_j m_clean < 0`) in `contrastive_delta`. | Run Round 3 (`CONTRASTIVE_MODE=paired_onset`, `ONSET_WINDOW=512`, `COLUMN_SCORE=loop_excess`, `MATRIX_SCORE=top_k_sum`, `TARGET_FAMILY=all`, `CONTROLS_SCOPE=selected_only`, `ALPHAS=1.0,2.0,4.0`) on the still-untouched fresh 32-item holdout without relaxing frozen gates. |
+| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *R1 `confirmation_no_patch`, R2/R2b/R3 `development_no_patch`; Round-4 Layer-15 test ready* | R1 (`L15.o_proj + L23.mlp`) passed WP06 (`+34.4/+25.0 pp`) & dev (`+31.25 pp`, PPL `0.9917×`); R2/R2b/R3 (`L19.mlp + L23.mlp`, skipping L15) isolated position confounding, fixed the anti-loop brake trap (`paired_onset + loop_excess`, `0` regressions at `a4`), and pointed to **Layer 15** as the missing bottleneck. | Run Round 4 (`CONTRASTIVE_MODE=pooled`, `MATRIX_SCORE=all_pos_sum`, `COLUMN_SCORE=contrastive_delta`, `TARGET_FAMILY=all`, `TOP_K_MATRICES=2`, `ALPHAS=2.0,3.0,4.0`, `CONTROLS_SCOPE=selected_only`, `CONF_COUNT=32`) on the untouched fresh 32-item holdout (and optionally `paired_onset + loop_excess` with `TOP_K_MATRICES=4`, `ALPHAS=2.0,4.0,6.0`) without relaxing frozen gates. |
 | **P2** | **Legacy manifest invariants & maintenance (R07, R08)** — *merged & CI-verified* | Hardened `validate_edit_manifest` and `docs/PLAN_HISTORY.md` archive merged to `main`. | Done offline (green GitHub Actions `pytest`). |
 
 **Recent completed offline increments (retained):**

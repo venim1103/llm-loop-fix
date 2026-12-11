@@ -696,13 +696,14 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "_run_streaming" in all_source
     assert "stderr=subprocess.STDOUT" in all_source
     assert "subprocess.run(" not in all_source
+    assert "TOP_K_MATRICES" in all_source
     assert "TARGET_FAMILY" in all_source
-    assert "MATRIX_SCORE" in all_source
-    assert 'COLUMN_SCORE = "loop_excess"' in all_source
-    assert 'CONTRASTIVE_MODE = "paired_onset"' in all_source
+    assert 'MATRIX_SCORE = "all_pos_sum"' in all_source
+    assert 'COLUMN_SCORE = "contrastive_delta"' in all_source
+    assert 'CONTRASTIVE_MODE = "pooled"' in all_source
     assert "ONSET_WINDOW" in all_source
     assert "EXCLUDE_CAP_HIT_CLEAN = False" in all_source
-    assert "CONTROLS_SCOPE" in all_source
+    assert 'CONTROLS_SCOPE = "selected_only"' in all_source
     assert "EXCLUDE_RUN_MANIFESTS" in all_source
 
     # Verify runner script syntax, telemetry completion resume guard, runtime-label, Round-2/3 wiring, and confirm wiring.

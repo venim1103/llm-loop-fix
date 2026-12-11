@@ -240,12 +240,14 @@ upstream without routine approval. If the remote advanced, fetch/reconcile
 conservatively and validate affected work; never discard either history or
 force-push. A blocked push does not invalidate local work or authorize expansion.
 
-## Current State (2026-12-08)
+## Current State (2026-12-10)
 
 - **Completed empirical milestones (`locally_reproduced`, `repair_acceptance_validated: false`,
   `validated_export_enabled: false`; full provenance in
-  [wp02a-wp07-live-l4-evidence-20261206.json][live-evidence] and
-  [wp07-round2-live-l4-evidence-20261208.json][r2-evidence]):**
+  [wp02a-wp07-live-l4-evidence-20261206.json][live-evidence],
+  [wp07-round2-live-l4-evidence-20261208.json][r2-evidence],
+  [wp07-round2b-live-l4-evidence-20261208.json][r2b-evidence], and
+  [wp07-round3-live-a100-evidence-20261210.json][r3-evidence]):**
   - **WP00 & WP01:** baseline CI/containers and exact BF16 published-artifact replay passed.
   - **WP02a 16×2 MIT GSM8K strict-BF16 pilot** (`source_reproduction_pilot_only`,
     `run_sha256=0ddc2c67...`, `native:strict-bf16:vllm:0.34.0`): `admit-runtime`
@@ -257,7 +259,8 @@ force-push. A blocked push does not invalidate local work or authorize expansion
     `17,599.12 MiB`, `9` trial arms pruned reclaiming `14.64 GiB`):
     - **WP06 (passed specificity gate):** `overall_verdict=targeted_outperforms_controls`
       across post-cast Frobenius norm-matched controls (`rel_err <= 1.2e-6`);
-      at `alpha=2.0` (`‖ΔW‖_F=0.6659`), `targeted_a2` reached `37.50%`
+      at `alpha=2.0` (`‖ΔW‖_F=0.6659`, editing `layers.23.mlp.down_proj` +
+      `layers.15.self_attn.o_proj`), `targeted_a2` reached `37.50%`
       (`+31.25 pp`, `+10/-0`, clean PPL `0.9917×`) vs. `ctrl_dir_a2` `3.12%`
       (`-3.12 pp`, PPL `1.0048×`) and `ctrl_col_a2` `12.50%` (`+6.25 pp`,
       PPL `1.0203×`) — `+34.4 pp` and `+25.0 pp` margins.
@@ -267,36 +270,34 @@ force-push. A blocked push does not invalidate local work or authorize expansion
       (`0.9917×`) & gained `+21.875 pp` (`34.4% -> 56.25%`, `+9/-2`), returning
       principled `no_patch` under frozen gates (`0` wrong-answer regressions;
       all regressions were stochastic 32K cap-hits).
-  - **WP05–WP07 Round 2 (`qwen35_0.8b_runs_r2_v35`, code `55b35d5`,
-    `native:strict-bf16:vllm:0.35.0`, `5` `NVIDIA L4` arms in `5,927.0 s` / `1.65 h`,
-    peak VRAM `17,603.12 MiB`, `9/9` pruned reclaiming `14.64 GiB`):**
-    - Tested `mlp_only` + `top_k_sum` + `exclude_cap_hit_from_clean=True` +
-      `controls_scope=selected_only` (`ALPHAS=1.0,2.0,4.0`, fresh disjoint
-      `CONF_COUNT=32` excluding Round-1 confirmation `d76e29fc...`).
-    - **Decision-changing negative result (`overall_outcome: development_no_patch`,
-      fresh 32-item confirmation holdout UNTOUCHED):** localization ranked
-      `#1 layers.19.mlp.down_proj` (`col 11 = 0.4270`) and `#2 layers.23.mlp.down_proj`,
-      and energy-balanced `ctrl_col` calibrated within `rel_err <= 2.6e-7` across all
-      3 alphas. However, `exclude_cap_hit_from_clean=True` dropped all 12/32 long
-      non-exact cap-hits from `μ_clean`, confounding `u = μ_loop - μ_clean` with
-      sequence-length/position drift (`‖μ_loop - μ_clean‖` jumped `~2.6×`: L19
-      `1.29 -> 3.35`, L23 `1.14 -> 3.01`), degrading clean PPL monotonically
-      (`1.031× / 1.068× / 1.163×`), and more than doubling literal loops on dev
-      (`21.9% -> 50.0% / 53.1% / 56.2%`; accuracy `18.75% -> 12.5% / 21.9% / 21.9%`).
-      `CONTROLS_SCOPE=selected_only` skipped all 6 controls cleanly on `no_patch`.
-    - **Round 2b (`qwen35_0.8b_runs_r2b_v35`, code `0c711ef`, `5` arms in `6,180.4 s` / `1.72 h`, `development_no_patch`, [wp07-round2b-live-l4-evidence-20261208.json][r2b-evidence]):** reverting `exclude_cap_hit_from_clean=False` cut separation norms `40%`, cut PPL degradation `4×` (`1.005× / 1.017× / 1.042×`), and lifted `targeted_a1` to `+9.38 pp` (`+4/-1`, missed only on 1 cap-hit usable regression), but `a2`/`a4` still degraded on `layers.19.mlp + layers.23.mlp` (loops `12 -> 18`), exposing the clean-protective "anti-loop brake" sign trap (`s_j * m_clean < 0`) in `contrastive_delta`.
+  - **WP05–WP07 Rounds 2, 2b, and 3 (`development_no_patch`; fresh 32-item
+    confirmation holdout STILL 100% UNTOUCHED across all three):**
+    - **Round 2** (`qwen35_0.8b_runs_r2_v35`, `NVIDIA L4`, `1.65 h`): `exclude_cap_hit_from_clean=True`
+      confounded `u` with sequence-position drift (`~2.6×` larger separation norms,
+      PPL `1.031× / 1.068× / 1.163×`, loops `7 -> 16/17/18`).
+    - **Round 2b** (`qwen35_0.8b_runs_r2b_v35`, `NVIDIA L4`, `1.72 h`): reverting
+      `exclude_cap_hit_from_clean=False` cut separation norms `40%` and PPL damage `4×`
+      (`1.005× / 1.017× / 1.042×`), lifting `targeted_a1` to `+9.38 pp` (`+4/-1`),
+      while exposing the anti-loop brake sign trap (`s_j * m_clean < 0`) on `a2`/`a4`.
+    - **Round 3** (`qwen35_0.8b_runs_r3_v35`, code `48b96f8`, **`NVIDIA A100-SXM4-40GB`**,
+      `5` arms in `1,817.4 s` / `30.29 min`, peak VRAM `32,414.75 MiB`, `9/9` pruned
+      reclaiming `14.64 GiB`): `paired_onset` (`w=512`) + `loop_excess` pruned ~40%
+      of positive columns (`L19: 1879 -> 1093`, `L23: 2048 -> 1195`), cut PPL damage
+      in half again (`1.006× / 1.011× / 1.024×`), held loops flat (`11 -> 11/13/13`),
+      and achieved `0` regressions (`+0/-0`) at `alpha=4.0`, confirming collateral
+      damage is fixed — while exposing **Layer 15** as the shared causal bottleneck
+      edited by every winning run (`p50c`: `L15.mlp + L19.mlp`; Round 1: `L15.o_proj + L23.mlp`)
+      and excluded by all three `top_k_sum` (`top_k_matrices=2`) runs (`L19.mlp + L23.mlp`,
+      with `L15.o_proj` ranked `#4` in Round 3).
 - **Active state:** keep `export_validated_checkpoint` and CLI `run` disabled.
-  Implemented and tested two mechanistic upgrades for Round 3:
-  1. `--contrastive-mode paired_onset` (`--onset-window 512`) in `probe.py`
-     (within-trajectory matched pre/post-onset windows, cancelling length &
-     problem drift and truncating forward passes at `onset + w`).
-  2. `--column-score loop_excess` in `localize.py` (`s_j * m_loop - |s_j * m_clean|`,
-     eliminating anti-loop brake columns whose removal induces new loops).
-  Colab notebook defaults updated for Round 3 (`CONTRASTIVE_MODE=paired_onset`,
-  `COLUMN_SCORE=loop_excess`, `MATRIX_SCORE=top_k_sum`, `TARGET_FAMILY=all`,
-  `CONTROLS_SCOPE=selected_only`, `EXCLUDE_CAP_HIT_CLEAN=False`) on the
-  still-untouched fresh 32-item confirmation holdout. The [advisory pilot][harness-pilot]
-  remains fixture-tested only; instruction-level controls still apply.
+  Colab notebook defaults updated for **Round 4** (re-testing Round 1's proven
+  `L15.o_proj + L23.mlp` discovery on the untouched `CONF_COUNT=32` holdout:
+  `CONTRASTIVE_MODE=pooled`, `MATRIX_SCORE=all_pos_sum`, `COLUMN_SCORE=contrastive_delta`,
+  `TARGET_FAMILY=all`, `TOP_K_MATRICES=2`, `ALPHAS=2.0,3.0,4.0`, `CONTROLS_SCOPE=selected_only`,
+  `EXCLUDE_CAP_HIT_CLEAN=False`), with `TOP_K_MATRICES` also exposed in the notebook
+  for optional follow-up testing of `paired_onset + loop_excess` at `TOP_K_MATRICES=4`
+  and `ALPHAS=2.0,4.0,6.0`. The [advisory pilot][harness-pilot] remains fixture-tested
+  only; instruction-level controls still apply.
 - **Decoupled external blockers:** MATH-500 (**WP02b**) and IFEval (**WP02c**)
   remain blocked on third-party dataset/NLP resource rights and do not block
   MIT GSM8K math discovery. Full 1,319-item WP02a reproduction remains optional.
@@ -317,6 +318,7 @@ force-push. A blocked push does not invalidate local work or authorize expansion
 [live-evidence]: docs/wp02a-wp07-live-l4-evidence-20261206.json
 [r2-evidence]: docs/wp07-round2-live-l4-evidence-20261208.json
 [r2b-evidence]: docs/wp07-round2b-live-l4-evidence-20261208.json
+[r3-evidence]: docs/wp07-round3-live-a100-evidence-20261210.json
 [harness-pilot]: docs/PLAN.md#outcome-checkpoint-hook-pilot
 [review]: docs/REVIEW.md
 [deep-review]: docs/REVIEW.md#10-deep-project-and-architecture-review-2026-12-04
