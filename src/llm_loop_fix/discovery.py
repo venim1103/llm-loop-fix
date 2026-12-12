@@ -110,6 +110,7 @@ class DiscoveryBudgetContract:
     exclude_cap_hit_from_clean: bool = False
     controls_scope: Literal["all_alphas", "selected_only"] = "all_alphas"
     clean_profile: Literal["v1_thinking", "v2_greedy_nothink"] = "v1_thinking"
+    max_dev_usability_regressions: int = 0
     max_confirmation_usability_regressions: int = 0
     max_clean_correctness_regressions: int = 0
     max_clean_usability_regressions: int = 0
@@ -146,6 +147,7 @@ def write_wp07_budget_contract(
     exclude_cap_hit_from_clean: bool = False,
     controls_scope: Literal["all_alphas", "selected_only"] = "all_alphas",
     clean_profile: Literal["v1_thinking", "v2_greedy_nothink"] = "v1_thinking",
+    max_dev_usability_regressions: int = 0,
     max_confirmation_usability_regressions: int = 0,
     max_clean_correctness_regressions: int = 0,
     max_clean_usability_regressions: int = 0,
@@ -189,6 +191,8 @@ def write_wp07_budget_contract(
         raise ValueError(f"controls_scope must be one of {DISCOVERY_CONTROLS_SCOPES}")
     if type(clean_profile) is not str or clean_profile not in DISCOVERY_CLEAN_PROFILES:
         raise ValueError(f"clean_profile must be one of {DISCOVERY_CLEAN_PROFILES}")
+    if type(max_dev_usability_regressions) is not int or max_dev_usability_regressions < 0:
+        raise ValueError("max_dev_usability_regressions must be a nonnegative integer")
     if type(max_confirmation_usability_regressions) is not int or max_confirmation_usability_regressions < 0:
         raise ValueError("max_confirmation_usability_regressions must be a nonnegative integer")
     if type(max_clean_correctness_regressions) is not int or max_clean_correctness_regressions < 0:
@@ -320,6 +324,7 @@ def write_wp07_budget_contract(
         exclude_cap_hit_from_clean=exclude_cap_hit_from_clean,
         controls_scope=controls_scope,
         clean_profile=clean_profile,
+        max_dev_usability_regressions=max_dev_usability_regressions,
         max_confirmation_usability_regressions=max_confirmation_usability_regressions,
         max_clean_correctness_regressions=max_clean_correctness_regressions,
         max_clean_usability_regressions=max_clean_usability_regressions,
@@ -1136,6 +1141,7 @@ def summarize_wp07_discovery(
         ),
         "controls_scope": budget.get("controls_scope", "all_alphas"),
         "clean_profile": budget.get("clean_profile", "v1_thinking"),
+        "max_dev_usability_regressions": int(budget.get("max_dev_usability_regressions", 0)),
         "max_confirmation_usability_regressions": int(budget.get("max_confirmation_usability_regressions", 0)),
         "max_clean_correctness_regressions": int(budget.get("max_clean_correctness_regressions", 0)),
         "max_clean_usability_regressions": int(budget.get("max_clean_usability_regressions", 0)),

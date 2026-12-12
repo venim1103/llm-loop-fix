@@ -33,6 +33,7 @@ ONSET_WINDOW=${ONSET_WINDOW:-512}
 EXCLUDE_CAP_HIT_CLEAN=${EXCLUDE_CAP_HIT_CLEAN:-0}
 CONTROLS_SCOPE=${CONTROLS_SCOPE:-all_alphas}
 CLEAN_PROFILE=${CLEAN_PROFILE:-v1_thinking}
+MAX_DEV_USABILITY_REGRESSIONS=${MAX_DEV_USABILITY_REGRESSIONS:-0}
 MAX_CONF_USABILITY_REGRESSIONS=${MAX_CONF_USABILITY_REGRESSIONS:-0}
 MAX_CLEAN_CORRECTNESS_REGRESSIONS=${MAX_CLEAN_CORRECTNESS_REGRESSIONS:-0}
 MAX_CLEAN_USABILITY_REGRESSIONS=${MAX_CLEAN_USABILITY_REGRESSIONS:-0}
@@ -77,6 +78,7 @@ Environment variables:
   EXCLUDE_CAP_HIT_CLEAN     1 to exclude 32K cap-hit records from clean contrastive mean (default: 0)
   CONTROLS_SCOPE            Causal control evaluation scope: all_alphas (default) | selected_only
   CLEAN_PROFILE             Clean-preservation decoding profile: v1_thinking (default) | v2_greedy_nothink
+  MAX_DEV_USABILITY_REGRESSIONS      Prospective development usability regression cap (default: 0)
   MAX_CONF_USABILITY_REGRESSIONS     Prospective confirmation usability regression cap (default: 0)
   MAX_CLEAN_CORRECTNESS_REGRESSIONS  Prospective clean correctness regression cap (default: 0)
   MAX_CLEAN_USABILITY_REGRESSIONS    Prospective clean usability regression cap (default: 0)
@@ -161,6 +163,11 @@ case "$CLEAN_PROFILE" in
         exit 2
         ;;
 esac
+
+if ! [[ "$MAX_DEV_USABILITY_REGRESSIONS" =~ ^[0-9]+$ ]]; then
+    printf 'ERROR: MAX_DEV_USABILITY_REGRESSIONS must be a nonnegative integer (got %s)\n' "$MAX_DEV_USABILITY_REGRESSIONS" >&2
+    exit 2
+fi
 
 if ! [[ "$MAX_CONF_USABILITY_REGRESSIONS" =~ ^[0-9]+$ ]]; then
     printf 'ERROR: MAX_CONF_USABILITY_REGRESSIONS must be a nonnegative integer (got %s)\n' "$MAX_CONF_USABILITY_REGRESSIONS" >&2
@@ -1078,6 +1085,7 @@ stage_discovery() {
         --onset-window "$ONSET_WINDOW"
         --controls-scope "$CONTROLS_SCOPE"
         --clean-profile "$CLEAN_PROFILE"
+        --max-dev-usability-regressions "$MAX_DEV_USABILITY_REGRESSIONS"
         --max-confirmation-usability-regressions "$MAX_CONF_USABILITY_REGRESSIONS"
         --max-clean-correctness-regressions "$MAX_CLEAN_CORRECTNESS_REGRESSIONS"
         --max-clean-usability-regressions "$MAX_CLEAN_USABILITY_REGRESSIONS"
@@ -1254,6 +1262,7 @@ PY
         --candidates-json "$dev_cands"
         --expected-prompt-contexts "$splits_dir/development/prompts.json"
         --expected-prompt-contexts-sha256 "$dev_prompts_sha"
+        --max-usability-regressions "$MAX_DEV_USABILITY_REGRESSIONS"
         --envelope profile
         --output-json "$sel_json"
     )
@@ -1292,6 +1301,47 @@ PY
 
     if [[ "$CONTROLS_SCOPE" == "selected_only" && "$INCLUDE_CONTROLS" == "1" && "$sel_outcome" == "selected" && -n "$winner_id" ]]; then
         printf '[Native] CONTROLS_SCOPE=selected_only -> evaluating norm-matched controls for winner=%s\n' "$winner_id"
+        # Pre-clear stale pruned_receipt.json on unevaluated winner/controls when resuming after a prior no_patch prune so one rematerialization restores all needed shards.
+        local winner_pre_ckpt="$trial_dir/trials/$winner_id"
+        if ! trial_dir_has_shards "$winner_pre_ckpt"; then
+            if [[ ! -s "$conf_dir/${winner_id}.jsonl" ]] || ! telemetry_is_completed "$conf_dir/${winner_id}.telemetry.json" "$conf_sha" "$winner_id" "$conf_dir/${winner_id}.jsonl" || [[ ! -s "$conf_clean_dir/${winner_id}.jsonl" ]] || ! telemetry_is_completed "$conf_clean_dir/${winner_id}.telemetry.json" "$clean_sha" "$winner_id" "$conf_clean_dir/${winner_id}.jsonl"; then
+                rm -f "$winner_pre_ckpt/pruned_receipt.json"
+            fi
+        fi
+        while IFS= read -r line; do
+            [[ -z "$line" ]] && continue
+            cand_id=${line%%|*}
+            ckpt_dir="$trial_dir/trials/$cand_id"
+            if ! trial_dir_has_shards "$ckpt_dir"; then
+                if [[ ! -s "$dev_dir/${cand_id}.jsonl" ]] || ! telemetry_is_completed "$dev_dir/${cand_id}.telemetry.json" "$dev_sha" "$cand_id" "$dev_dir/${cand_id}.jsonl" || { [[ "$MEASURE_PPL" == "1" ]] && ! perplexity_cache_matches "$ppl_dir/${cand_id}.perplexity.json" "$clean_sha"; }; then
+                    rm -f "$ckpt_dir/pruned_receipt.json"
+                fi
+            fi
+        done < <("$PYTHON_BIN" - "$trial_rec" "$winner_id" <<'PY'
+import json
+import sys
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    data = json.load(fh)
+winner_id = sys.argv[2]
+cands = data.get("candidates", [])
+winner_slug = winner_id.rsplit("_a", 1)[1] if "_a" in winner_id else None
+winner_alpha = None
+for cand in cands:
+    if cand.get("candidate_id") == winner_id:
+        winner_alpha = cand.get("alpha")
+        break
+for cand in cands:
+    if cand.get("arm") == "targeted":
+        continue
+    cid = str(cand.get("candidate_id", ""))
+    cand_slug = cid.rsplit("_a", 1)[1] if "_a" in cid else None
+    if winner_slug is not None and cand_slug is not None:
+        if cand_slug == winner_slug:
+            print(f"{cid}|{cand['arm']}")
+    elif winner_alpha is not None and cand.get("alpha") == winner_alpha:
+        print(f"{cid}|{cand['arm']}")
+PY
+)
         while IFS= read -r line; do
             [[ -z "$line" ]] && continue
             cand_id=${line%%|*}
@@ -1305,11 +1355,10 @@ PY
                 need_ctrl_shards=1
             fi
             if [[ "$need_ctrl_shards" == "1" ]] && ! trial_dir_has_shards "$ckpt_dir"; then
-                if [[ "$rematerialized_shards" == "0" ]]; then
-                    printf '[Native] Restoring missing local trial .safetensors shards after Drive hydrate -> %s\n' "$trial_dir"
-                    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${loc_args[@]}" --rematerialize-missing-shards >/dev/null
-                    rematerialized_shards=1
-                fi
+                rm -f "$ckpt_dir/pruned_receipt.json"
+                printf '[Native] Restoring missing local trial .safetensors shards -> %s\n' "$ckpt_dir"
+                HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${loc_args[@]}" --rematerialize-missing-shards >/dev/null
+                rematerialized_shards=1
             fi
             generate_and_grade "$splits_dir/development/run.json" "$dev_sha" "$splits_dir/development/prompts.json" "$dev_prompts_sha" "$ckpt_dir" "$cand_id" "$dev_dir"
             if [[ "$MEASURE_PPL" == "1" ]] && ! perplexity_cache_matches "$ppl_dir/${cand_id}.perplexity.json" "$clean_sha"; then
@@ -1433,6 +1482,7 @@ PY
             need_winner_shards=1
         fi
         if [[ "$need_winner_shards" == "1" ]] && ! trial_dir_has_shards "$winner_ckpt"; then
+            rm -f "$winner_ckpt/pruned_receipt.json"
             printf '[Native] Restoring missing winner trial .safetensors shards for confirmation -> %s\n' "$winner_ckpt"
             HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 run_cli "${loc_args[@]}" --rematerialize-missing-shards >/dev/null
         fi

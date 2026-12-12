@@ -631,6 +631,12 @@ def main() -> None:
         help="Prospective clean-preservation decoding profile (v1_thinking or v2_greedy_nothink)",
     )
     disc_budget.add_argument(
+        "--max-dev-usability-regressions",
+        type=int,
+        default=0,
+        help="Prospective development sample-level usability regression cap (default: 0)",
+    )
+    disc_budget.add_argument(
         "--max-confirmation-usability-regressions",
         type=int,
         default=0,
@@ -1369,6 +1375,7 @@ def main() -> None:
                 exclude_cap_hit_from_clean=args.exclude_cap_hit_clean,
                 controls_scope=args.controls_scope,
                 clean_profile=args.clean_profile,
+                max_dev_usability_regressions=args.max_dev_usability_regressions,
                 max_confirmation_usability_regressions=args.max_confirmation_usability_regressions,
                 max_clean_correctness_regressions=args.max_clean_correctness_regressions,
                 max_clean_usability_regressions=args.max_clean_usability_regressions,

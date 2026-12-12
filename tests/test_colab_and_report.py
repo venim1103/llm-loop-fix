@@ -706,6 +706,7 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert 'ALPHAS = "2.0,4.0,5.0"' in all_source
     assert 'CONTROLS_SCOPE = "selected_only"' in all_source
     assert 'CLEAN_PROFILE = "v2_greedy_nothink"' in all_source
+    assert "MAX_DEV_USABILITY_REGRESSIONS = 1" in all_source
     assert "MAX_CONF_USABILITY_REGRESSIONS = 3" in all_source
     assert "MAX_CLEAN_CORRECTNESS_REGRESSIONS = 4" in all_source
     assert "MAX_CLEAN_USABILITY_REGRESSIONS = 2" in all_source
@@ -735,6 +736,8 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "--exclude-cap-hit-clean" in runner_text
     assert "--controls-scope" in runner_text
     assert "--clean-profile" in runner_text
+    assert "--max-dev-usability-regressions" in runner_text
+    assert "--max-usability-regressions" in runner_text
     assert "--max-confirmation-usability-regressions" in runner_text
     assert "--max-clean-correctness-regressions" in runner_text
     assert "--max-clean-usability-regressions" in runner_text
