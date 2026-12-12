@@ -1,42 +1,39 @@
 # Roadmap and Step-by-Step Execution Guide
 
-Revision: 2026-12-11 (WP02a strict-BF16 pilot, WP05–WP07 Round-1 live L4 discovery,
-Rounds 2/2b/3 (`development_no_patch`), Round-4 live A100-80GB discovery (`+18.75 pp`,
-`p=0.00342`), Round-4b live L4 `loop_excess` discovery (`+31.25 pp`, `p=0.000244`,
-`+6.25 pp` greedy clean), and **Round-5 live L4 `alpha=4.0` discovery**
-(`targeted_outperforms_controls` `+25.0/+21.9 pp`, **100% of WP07 `N=32` confirmation
-gates passed** — `+21.875 pp`, `CI=[+0.0819, +0.3556]`, `p=0.00244`, `1 <= 3`
-usability regression, `0` wrong-answer math regressions — plus `1.0133×` clean PPL
-and `+3.125 pp` net greedy clean gain, with `0/32` per-item greedy clean flips as
-sole blocker -> `confirmation_no_patch`) locally reproduced;
-`repair_acceptance_validated: false`; historical receipts keep their original dates).
+Revision: 2026-12-11 (WP02a strict-BF16 pilot, WP05–WP07 Rounds 1–5 live GPU
+discovery — Round 5 passing **100% of WP07 `N=32` confirmation gates** `+21.875 pp`,
+`p=0.00244`, `1 <= 3` usability reg, `0` wrong-answer math regressions, 4th live WP06
+pass `+25.0/+21.9 pp`, clean PPL `1.0133×`, `+3.125 pp` net greedy clean gain — and
+**Step 2 `p50c` (`wp01_replay`) `v2_greedy_nothink` clean calibration** proving even
+published `p50c` at PPL `0.9901×` has `3` greedy clean flips `+5/-3` and `2` usability
+regressions `30 -> 29` while automatic R4b `targeted_a6` had fewer flips `2` and higher
+usability `30/32`) locally reproduced; `repair_acceptance_validated: false`; historical
+receipts keep their original dates).
 
-**Execution state: WP02a pilot and WP05–WP07 Rounds 1, 2, 2b, 3, 4, 4b, and 5 complete
-(`locally_reproduced`, `repair_acceptance_validated: false`).** Follow
-[section 4][live-queue] for the active queue, Round-5 forensic synthesis, and the
-Step-2 `p50c` (`wp01_replay`) vs `base` `v2_greedy_nothink` clean calibration before
-defining a prospective clean-preservation policy for Round 6. Closed hard budgets and
-historical constraints remain unchanged.
+**Execution state: WP02a pilot, WP05–WP07 Rounds 1–5, and Step-2 `p50c` clean
+calibration complete (`locally_reproduced`, `repair_acceptance_validated: false`).**
+Follow [section 4][live-queue] for the active queue, Round-5 + `p50c` calibration
+synthesis, and the **Step-3 prospective calibrated clean-preservation policy + Round 6**
+next step. Closed hard budgets and historical constraints remain unchanged.
 
-**Current milestone: run the 2-minute zero-holdout-cost `calibrate-clean` check
-comparing published `p50c` (`wp01_replay`) vs `base` on `CLEAN_PROFILE=v2_greedy_nothink`
-(`N=32` MIT clean corpus) to measure the ground-truth greedy per-item flip rate of the
-human-published edit, then define a prospective v2 clean-preservation policy for Round 6
-on a fresh disjoint `CONF_COUNT=32` holdout excluding ALL FOUR spent confirmation
-manifests — Round 1 (`d76e29fc...`, 16 items), Round 4 (`c0b3c243...`, 32 items),
-Round 4b (`e2e83311...`, 32 items), and Round 5 (`ca6de3ab...`, 32 items) = `112` items
-total.** WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K strict-BF16
-pilot (`+40.6 pp`), WP05 live 32K probing/localization, WP06 post-cast Frobenius
-norm-matched causal controls (4 consecutive live passes: R1 `+34.4/+25.0 pp`, R4
-`+28.1/+12.5 pp`, R4b `+34.4/+25.0 pp`, R5 `+25.0/+21.9 pp`), and **all WP07 `N=32`
-held-out confirmation gates** (Round 5: `+21.875 pp`, `CI=[+0.0819, +0.3556]`,
-`p=0.00244`, `1 <= 3` usability regression, `0` wrong-answer math regressions) plus
-clean PPL (`1.0133×`) have been locally reproduced. Crucially, gentler `targeted_a4`
-(`PPL 1.0133×`, R5) produced *more* individual greedy clean flips (`5`, `+6/-5`) than
-stronger `targeted_a6` (`2`, `+4/-2`, `PPL 1.0289×`, R4b) on the exact same 32-item
-`v2_greedy_nothink` split while both *improved* net clean accuracy (`+3.12 pp` and
-`+6.25 pp`), exposing `0/32` per-item greedy argmax flips as chaotic single-token
-branching noise on a 0.8B model rather than genuine capability degradation.
+**Current milestone (Step 3): implement the prospective `p50c`-calibrated v2
+clean-preservation policy (non-negative net clean accuracy `candidate_accuracy >=
+baseline_accuracy`, bounded greedy clean flip cap calibrated against `p50c`'s `3`,
+`max_clean_usability_regressions=2` matching `p50c`, `PPL <= 1.25×`, `0` tail
+degenerations; keeping strict `0/32` as the code default and `export_validated_checkpoint`
+disabled until confirmation passes) and run Round 6 (`ALPHAS=2.0,4.0,6.0`,
+`pooled + all_pos_sum + loop_excess`) on a fresh disjoint `CONF_COUNT=32` holdout
+excluding ALL FOUR spent confirmation manifests — Round 1 (`d76e29fc...`, 16 items),
+Round 4 (`c0b3c243...`, 32 items), Round 4b (`e2e83311...`, 32 items), and Round 5
+(`ca6de3ab...`, 32 items) = `112` items total.**
+WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K strict-BF16 pilot
+(`+40.6 pp`), WP05 live 32K probing/localization, WP06 post-cast Frobenius norm-matched
+causal controls (4 consecutive live passes: R1 `+34.4/+25.0 pp`, R4 `+28.1/+12.5 pp`,
+R4b `+34.4/+25.0 pp`, R5 `+25.0/+21.9 pp`), **all WP07 `N=32` held-out confirmation
+gates** (R5: `+21.875 pp`, `CI=[+0.0819, +0.3556]`, `p=0.00244`, `1 <= 3` usability
+reg, `0` wrong-answer math regressions), clean PPL (`1.0133×`–`1.0289×`), and the
+zero-holdout-cost `p50c` clean calibration (`0.9901×` PPL, `+6.25 pp` `+5/-3` corr,
+`30 -> 29` `+1/-2` usable) have been locally reproduced.
 `export_validated_checkpoint` and CLI `run` remain disabled. Machine-readable provenance
 is recorded in [wp02a-wp07-live-l4-evidence-20261206.json](wp02a-wp07-live-l4-evidence-20261206.json),
 [wp07-round2-live-l4-evidence-20261208.json](wp07-round2-live-l4-evidence-20261208.json),
@@ -44,7 +41,8 @@ is recorded in [wp02a-wp07-live-l4-evidence-20261206.json](wp02a-wp07-live-l4-ev
 [wp07-round3-live-a100-evidence-20261210.json](wp07-round3-live-a100-evidence-20261210.json),
 [wp07-round4-live-a100-evidence-20261211.json](wp07-round4-live-a100-evidence-20261211.json),
 [wp07-round4b-live-l4-evidence-20261211.json](wp07-round4b-live-l4-evidence-20261211.json),
-and [wp07-round5-live-l4-evidence-20261211.json](wp07-round5-live-l4-evidence-20261211.json).
+[wp07-round5-live-l4-evidence-20261211.json](wp07-round5-live-l4-evidence-20261211.json),
+and [wp07-clean-calibration-p50c-20261211.json](wp07-clean-calibration-p50c-20261211.json).
 
 Start with the [live queue][live-queue], [2026-12-04 deep review][deep-review],
 and [AGENTS.md][agent-workflow]. Technical contracts remain in
@@ -550,6 +548,11 @@ relaxing frozen acceptance thresholds without explicit user direction):
 - **WP07 `v2_greedy_nothink` Clean Preservation (`6a999e0b...`, `N=32`) — sole remaining blocker:** clean PPL passed at **`1.0133×`** (`4.0168 -> 4.0701`), net clean accuracy **rose `+3.125 pp`** (`68.75% 22/32 -> 71.88% 23/32`, `+6/-5`; usability flat `30/32 -> 30/32`, `+2/-2`), yet `targeted_a4` tripped `clean_preservation_correctness_regression` (`5` vs `0`) and `clean_preservation_usability_regression` (`2` vs `0`). Because gentler `targeted_a4` (`PPL 1.0133×`) had *more* individual greedy clean flips (`5`, `+6/-5`) than stronger `targeted_a6` (`2`, `+4/-2`, `PPL 1.0289×`) on the exact same 32-item split, `0/32` per-item greedy argmax flips are chaotic single-token branching noise on a 0.8B model.
 - **Next step (Step 2 -> Step 3):** run the zero-holdout-cost 2-minute `calibrate-clean` check of published `p50c` (`wp01_replay`) vs `base` on `v2_greedy_nothink` (`N=32`) to measure the human-published edit's greedy flip rate, then design a prospective clean-preservation gate for Round 6 on a fresh disjoint `CONF_COUNT=32` holdout excluding all `112` spent items (`R1 + R4 + R4b + R5`).
 
+**Live Step-2 `p50c` (`wp01_replay`) Clean-Preservation Calibration (`locally_reproduced` 2026-12-11, `744a0b5`, ZERO holdout items spent; provenance in [wp07-clean-calibration-p50c-20261211.json](wp07-clean-calibration-p50c-20261211.json)):**
+- **Runtime:** `native:strict-bf16:vllm:0.35.0` on `NVIDIA L4` (`clean_run_sha256=dff40ae4...`, `CLEAN_PROFILE=v2_greedy_nothink`, `N=32`, peak VRAM `17,367.1 MiB`; `base` `326.3 s`, `wp01_replay` `79.1 s`).
+- **Results (`wp01_replay` vs `base`):** clean perplexity **improved `4.0168 -> 3.9770` (`0.9901×`)** and net clean accuracy rose **`68.75% (22/32) -> 75.00% (24/32)` (`+6.25 pp`, `+5/-3`)**, yet **even the human-published `p50c` edit FAILS the uncalibrated `0/32` per-item zero-flip gate**: **`3` crisp stop→stop greedy correctness flips** (`clean-mit-0014`, `0019`, `0025`) and **`2` usability regressions** (`clean-mit-0004`, `clean-mit-0018`, `30/32 -> 29/32`, `+1/-2`) — the **exact same two** already-wrong base items that hit 2,048 tokens under automatic Round 4b `targeted_a6`.
+- **Cross-arm takeaway:** automatic Round 4b `targeted_a6` (`L23+L19`, `α=6.0`) actually had **fewer** greedy clean correctness flips than published `p50c` (`2` vs `3`), **matched** `p50c`'s `+6.25 pp` net clean accuracy (`75.00%`), and **beat** `p50c` on clean usability (`30/32` vs `29/32`) at PPL `1.0289×`. This empirically calibrates the prospective Step-3 v2 clean-preservation gate for Round 6.
+
 | Priority | Slice | Specific gap & owning code | Observable evidence to advance |
 | --- | --- | --- | --- |
 | **P0-1** | **Scale batch, token, and file envelopes (R01)** — *merged, CI & live L4 verified* | `BatchLimits` (widened to `max_model_len * 192` after live 32K JSON-escaped record >1 MiB), strict ASCII newline JSONL splitting (`e4cb760`), streaming JSONL, incremental SHA-256 diagnosis, `--envelope {strict,profile}`, and `--allow-gsm8k-projection-bridge` verified on live L4 32K runs. | Done. |
@@ -557,7 +560,7 @@ relaxing frozen acceptance thresholds without explicit user direction):
 | **P0-3** | **WP02a bounded MIT GSM8K pilot (R03)** — *locally reproduced (2026-12-06)* | Prospectively budgeted 16×2 strict-BF16 pilot (`run_sha256=0ddc2c67...`) completed (`base` on L4, `wp01_replay` on A100-40GB; `+40.6 pp` accuracy, `13` rescued / `0` regressed, cap hits `84.4% -> 6.25%`); `repair_acceptance_validated: false`. | Done (pilot gate met; full 1,319-item run remains optional/separately budgeted). |
 | **P1-1** | **WP02a full GSM8K reproduction** *(optional follow-up)* | Full 1,319-item (`2,638` samples/arm) comparison under frozen `source_reproduction` (~10.6 h candidate on A100-40GB or ~22 h base at `CHUNK_SIZE=16` on L4) if separately budgeted. | Complete paired GSM8K reproduction report with discrepancies vs. `source_reported` metrics and exact uncertainty. |
 | **P1-2** | **Unify legacy & recorded pipelines (R04)** — *live L4 verified* | `probe.py` (`use_cache=False`, `logits_to_keep=1` verified OOM-free on 32K traces), `localize.py`, `verify.py`, and `manifest.py` verified offline and end-to-end on live L4. | Done. |
-| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *R5 PASSED 100% of WP07 confirmation gates (`+21.9 pp`, `p=0.00244`, `1<=3` use reg), WP06 (`+25.0/+21.9 pp`), & clean PPL (`1.0133×`); Step-2 `p50c` clean calibration next* | R5 (`targeted_a4`) had `0` confirmation failures and raised net greedy clean accuracy `+3.12 pp`, yet tripped `0/32` per-item greedy flips (`5`, `+6/-5`) — *more* than stronger `targeted_a6` (`2`, `+4/-2`) in R4b — demonstrating greedy argmax branching noise on a 0.8B model. | 1) Run 2-min `calibrate-clean` (`wp01_replay`/`p50c` vs `base` on `v2_greedy_nothink`, zero holdout cost). 2) Define prospective v2 clean-preservation gate calibrated by `p50c`. 3) Run Round 6 on a fresh disjoint 32-item holdout excluding all `112` spent items (`R1+R4+R4b+R5`) to reach `outcome: confirmed` and unlock WP08. |
+| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *R5 passed 100% of WP07 confirm gates + WP06 + PPL; Step-2 `p50c` calibration complete; Step-3 prospective clean gate + Round 6 next* | Step-2 calibration proved even published `p50c` (`0.9901×` PPL, `+6.25 pp`) has `3` greedy clean flips and `2` usability regressions (`30 -> 29`) on `v2_greedy_nothink`, while auto R4b `targeted_a6` had fewer flips (`2`) and higher usability (`30/32`). | 1) Implement prospective `p50c`-calibrated clean-preservation knobs (`min_clean_net_accuracy_gain >= 0.0`, calibrated flip/usability caps, `PPL <= 1.25×`, `0` tail deg) keeping `0/32` as code default. 2) Run Round 6 (`ALPHAS=2.0,4.0,6.0`) on fresh disjoint `CONF_COUNT=32` holdout excluding all `112` spent items (`R1+R4+R4b+R5`) to reach `outcome: confirmed` and unlock WP08. |
 | **P2** | **Legacy manifest invariants & maintenance (R07, R08)** — *merged & CI-verified* | Hardened `validate_edit_manifest` and `docs/PLAN_HISTORY.md` archive merged to `main`. | Done offline (green GitHub Actions `pytest`). |
 
 **Recent completed offline increments (retained):**

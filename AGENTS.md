@@ -249,8 +249,9 @@ force-push. A blocked push does not invalidate local work or authorize expansion
   [wp07-round2b-live-l4-evidence-20261208.json][r2b-evidence],
   [wp07-round3-live-a100-evidence-20261210.json][r3-evidence],
   [wp07-round4-live-a100-evidence-20261211.json][r4-evidence],
-  [wp07-round4b-live-l4-evidence-20261211.json][r4b-evidence], and
-  [wp07-round5-live-l4-evidence-20261211.json][r5-evidence]):**
+  [wp07-round4b-live-l4-evidence-20261211.json][r4b-evidence],
+  [wp07-round5-live-l4-evidence-20261211.json][r5-evidence], and
+  [wp07-clean-calibration-p50c-20261211.json][cal-evidence]):**
   - **WP00 & WP01:** baseline CI/containers and exact BF16 published-artifact replay passed.
   - **WP02a 16×2 MIT GSM8K strict-BF16 pilot** (`source_reproduction_pilot_only`,
     `run_sha256=0ddc2c67...`, `native:strict-bf16:vllm:0.34.0`): `admit-runtime`
@@ -278,50 +279,36 @@ force-push. A blocked push does not invalidate local work or authorize expansion
     WP06 `+34.4/+25.0 pp`; `N=32` confirm `+31.25 pp` `12.50% -> 43.75%`,
     `CI=[+0.1771, +0.4479]`, `p=0.000244`, `17/14/1` problems, `0` wrong-answer
     regressions, `3` vs cap `2` usability reg; `v2_greedy_nothink` clean
-    `+6.25 pp` `68.75% -> 75.00%`, `+4/-2`, PPL `1.0289×`) ->
+    `+6.25 pp` `68.75% -> 75.00%`, `+4/-2`, PPL `1.0289×`, `30 -> 30` usable) ->
     `confirmation_no_patch` (`e2e83311...` spent, `32` items).
   - **WP05–WP07 Round 5 (`qwen35_0.8b_runs_r5_v35`, code `f07c2bd`,
-    `NVIDIA L4`, `11` arms in `12,806.8 s` / `3.56 h`, peak VRAM
-    `17,723.12 MiB`, `9/9` pruned reclaiming `14.64 GiB`) — 100% OF WP07
-    CONFIRMATION GATES + WP06 + CLEAN PPL PASSED (`overall_outcome:
-    confirmation_no_patch`):**
-    - Edited `layers.23.mlp.down_proj` (#1) + `layers.19.mlp.down_proj` (#2)
-      under `pooled + all_pos_sum + loop_excess`, `ALPHAS=2.0,3.0,4.0`,
-      selecting `targeted_a4` (`‖ΔW‖_F=1.3438`, exact same proposal SHA
-      `b91bd329...` as R4b: dev `+25.00 pp`, `+8/-0`, PPL `1.0133×`; **4th
-      consecutive WP06 pass:** `+25.00 pp` over `ctrl_dir_a4`, `+21.875 pp`
-      over `ctrl_col_a4`).
-    - **WP07 `N=32` Confirmation (`ca6de3ab...`, `64` samples, now SPENT; `80`
-      prior R1+R4+R4b items excluded) — 100% PASSED (ZERO confirmation
-      failures):** accuracy rose **`10.94% (7/64) -> 32.81% (21/64)`
-      (`+21.875 pp`, `+15/-1` samples, `11/20/1` problems)**, **`95% CI =
-      [+0.0819, +0.3556]`**, **`p = 0.00244`**, usability regressions **`1 <=
-      cap 3`** (`15:1` rescue-to-regression ratio), `0` wrong-answer reasoning
-      regressions, `0` stop→cap regressions (lone regression was a 32K cap-hit
-      swap; all `15` rescues turned 32K base cap hits into crisp `stop`
-      completions).
-    - **WP07 `v2_greedy_nothink` Clean Preservation (`6a999e0b...`, `N=32`) —
-      sole blocker:** passed clean PPL (`1.0133× <= 1.25×`) and raised net
-      clean accuracy **`68.75% -> 71.88%` (`+3.125 pp`, `+6/-5`; usability flat
-      `30/32 -> 30/32`, `+2/-2`)**, yet tripped `0/32` per-item greedy flip
-      gates (`5` corr, `2` use). Gentler `targeted_a4` (`PPL 1.0133×`) had
-      *more* individual greedy clean flips (`5`) than stronger `targeted_a6`
-      (`2`, `PPL 1.0289×`) on the same 32-item split, exposing `0/32` per-item
-      greedy argmax flips as chaotic single-token branching noise on a 0.8B
-      model.
+    `NVIDIA L4`, `11` arms / `3.56 h`, `9/9` pruned reclaiming `14.64 GiB`) —
+    100% OF WP07 CONFIRMATION GATES + WP06 + CLEAN PPL PASSED (`overall_outcome:
+    confirmation_no_patch`):** `targeted_a4` (`L23.mlp + L19.mlp`, `‖ΔW‖_F=1.3438`,
+    dev `+25.00 pp` `+8/-0`, 4th live WP06 pass `+25.0/+21.9 pp`) passed every
+    confirmation gate on unseen `N=32` (`ca6de3ab...`, now SPENT; `80` prior
+    items excluded): `+21.875 pp` (`10.94% -> 32.81%`, `+15/-1`, `11/20/1`
+    problems), `CI=[+0.0819, +0.3556]`, `p=0.00244`, usability reg `1 <= 3`
+    (`15:1` ratio), `0` wrong-answer math regressions. Sole blocker: `0/32`
+    per-item greedy clean flips (`5` corr, `2` use) even though clean PPL passed
+    (`1.0133×`) and net clean accuracy rose `+3.125 pp` (`68.75% -> 71.88%`).
+  - **Step 2 `p50c` (`wp01_replay`) Clean Calibration (`qwen35_0.8b_runs_clean_cal_v2`,
+    code `744a0b5`, `NVIDIA L4`, `v2_greedy_nothink`, `N=32`, ZERO holdout cost):**
+    even published `p50c` — which *improves* clean PPL to **`0.9901×`** (`4.0168 ->
+    3.9770`) and raises clean accuracy **`+6.25 pp`** (`68.75% -> 75.00%`, `+5/-3`) —
+    **fails the uncalibrated `0/32` zero-flip gate** with **`3` greedy stop→stop
+    correctness flips** (`clean-mit-0014`, `0019`, `0025`) and **`2` usability
+    regressions** (`clean-mit-0004`, `0018`; `30/32 -> 29/32`, `+1/-2`). Auto R4b
+    `targeted_a6` had *fewer* greedy clean flips (`2` vs `3`), matched `+6.25 pp`
+    clean accuracy, and beat `p50c` on clean usability (`30/32` vs `29/32`).
 - **Active state:** keep `export_validated_checkpoint` and CLI `run` disabled.
-  1. **Step 2 (next, zero holdout cost, ~2.5 min on L4):** run `calibrate-clean`
-     in `scripts/run_native_gpu.sh` / Colab notebook (`EXPERIMENT_WORKFLOW=calibrate-clean`)
-     to measure published `p50c` (`wp01_replay`) vs `base` on
-     `CLEAN_PROFILE=v2_greedy_nothink` (`N=32`) and record its ground-truth
-     greedy clean flip rate and PPL ratio.
-  2. **Step 3 (after Step 2 calibration):** define a prospective v2
-     clean-preservation policy (non-negative net clean accuracy/usability +
-     PPL `<= 1.25×` + `0` tail degenerations + calibrated flip cap) and run
-     **Round 6** on a fresh disjoint `CONF_COUNT=32` holdout excluding **ALL
-     FOUR spent confirmation manifests** (`d76e29fc...` R1 + `c0b3c243...` R4
-     + `e2e83311...` R4b + `ca6de3ab...` R5 = **`112` items**) via
-     `EXCLUDE_RUN_MANIFESTS`.
+  **Step 3 (next, pending user direction on clean-flip cap):** implement the
+  prospective `p50c`-calibrated v2 clean-preservation policy (`min_clean_net_accuracy_gain
+  >= 0.0`, calibrated clean flip/usability caps, `PPL <= 1.25×`, `0` tail
+  degenerations; keeping `0/32` as code default) and run **Round 6** (`ALPHAS=2.0,4.0,6.0`)
+  on a fresh disjoint `CONF_COUNT=32` holdout excluding **ALL FOUR spent confirmation
+  manifests** (`d76e29fc...` R1 + `c0b3c243...` R4 + `e2e83311...` R4b +
+  `ca6de3ab...` R5 = **`112` items**) via `EXCLUDE_RUN_MANIFESTS`.
   The [advisory pilot][harness-pilot] remains fixture-tested only;
   instruction-level controls still apply.
 - **Decoupled external blockers:** MATH-500 (**WP02b**) and IFEval (**WP02c**)
@@ -348,6 +335,7 @@ force-push. A blocked push does not invalidate local work or authorize expansion
 [r4-evidence]: docs/wp07-round4-live-a100-evidence-20261211.json
 [r4b-evidence]: docs/wp07-round4b-live-l4-evidence-20261211.json
 [r5-evidence]: docs/wp07-round5-live-l4-evidence-20261211.json
+[cal-evidence]: docs/wp07-clean-calibration-p50c-20261211.json
 [harness-pilot]: docs/PLAN.md#outcome-checkpoint-hook-pilot
 [review]: docs/REVIEW.md
 [deep-review]: docs/REVIEW.md#10-deep-project-and-architecture-review-2026-12-04

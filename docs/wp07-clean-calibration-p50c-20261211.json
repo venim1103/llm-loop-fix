@@ -1,0 +1,296 @@
+{
+  "calibration_results_wp01_replay_vs_base": {
+    "baseline_accuracy": 0.6875,
+    "baseline_clean_perplexity": 4.016845112915405,
+    "baseline_correct": 22,
+    "baseline_counts": {
+      "accuracy_graded": 0.6875,
+      "cap_hits": 2,
+      "correct": 22,
+      "graded": 32,
+      "incorrect": 10,
+      "non_usable": 2,
+      "repetition_detected": 1,
+      "tail_degeneration_detected": 0,
+      "tail_health_complete": 0,
+      "thinking_closed": 0,
+      "total": 32,
+      "ungraded": 0,
+      "usable": 30
+    },
+    "baseline_usable": 30,
+    "candidate_accuracy": 0.75,
+    "candidate_clean_perplexity": 3.9770422326705446,
+    "candidate_correct": 24,
+    "candidate_counts": {
+      "accuracy_graded": 0.75,
+      "cap_hits": 3,
+      "correct": 24,
+      "graded": 32,
+      "incorrect": 8,
+      "non_usable": 3,
+      "repetition_detected": 1,
+      "tail_degeneration_detected": 0,
+      "tail_health_complete": 0,
+      "thinking_closed": 0,
+      "total": 32,
+      "ungraded": 0,
+      "usable": 29
+    },
+    "candidate_usable": 29,
+    "clean_perplexity_ratio": 0.9900910094549372,
+    "clean_profile": "v2_greedy_nothink",
+    "correctness_regressions_detail": [
+      {
+        "base_correct": true,
+        "base_finish": "stop",
+        "base_rep": false,
+        "base_tokens": 302,
+        "base_usable": "usable",
+        "cand_correct": false,
+        "cand_finish": "stop",
+        "cand_rep": false,
+        "cand_tokens": 355,
+        "cand_usable": "usable",
+        "item_id": "clean-mit-0014",
+        "sample_index": 0
+      },
+      {
+        "base_correct": true,
+        "base_finish": "stop",
+        "base_rep": false,
+        "base_tokens": 88,
+        "base_usable": "usable",
+        "cand_correct": false,
+        "cand_finish": "stop",
+        "cand_rep": false,
+        "cand_tokens": 228,
+        "cand_usable": "usable",
+        "item_id": "clean-mit-0019",
+        "sample_index": 0
+      },
+      {
+        "base_correct": true,
+        "base_finish": "stop",
+        "base_rep": false,
+        "base_tokens": 199,
+        "base_usable": "usable",
+        "cand_correct": false,
+        "cand_finish": "stop",
+        "cand_rep": false,
+        "cand_tokens": 182,
+        "cand_usable": "usable",
+        "item_id": "clean-mit-0025",
+        "sample_index": 0
+      }
+    ],
+    "correctness_rescues_detail": [
+      {
+        "base_correct": false,
+        "base_finish": "stop",
+        "base_rep": false,
+        "base_tokens": 559,
+        "base_usable": "usable",
+        "cand_correct": true,
+        "cand_finish": "stop",
+        "cand_rep": false,
+        "cand_tokens": 801,
+        "cand_usable": "usable",
+        "item_id": "clean-mit-0003",
+        "sample_index": 0
+      },
+      {
+        "base_correct": false,
+        "base_finish": "stop",
+        "base_rep": false,
+        "base_tokens": 237,
+        "base_usable": "usable",
+        "cand_correct": true,
+        "cand_finish": "stop",
+        "cand_rep": false,
+        "cand_tokens": 164,
+        "cand_usable": "usable",
+        "item_id": "clean-mit-0008",
+        "sample_index": 0
+      },
+      {
+        "base_correct": false,
+        "base_finish": "stop",
+        "base_rep": false,
+        "base_tokens": 193,
+        "base_usable": "usable",
+        "cand_correct": true,
+        "cand_finish": "stop",
+        "cand_rep": false,
+        "cand_tokens": 146,
+        "cand_usable": "usable",
+        "item_id": "clean-mit-0021",
+        "sample_index": 0
+      },
+      {
+        "base_correct": false,
+        "base_finish": "length",
+        "base_rep": false,
+        "base_tokens": 2048,
+        "base_usable": "invalid_format",
+        "cand_correct": true,
+        "cand_finish": "stop",
+        "cand_rep": false,
+        "cand_tokens": 1058,
+        "cand_usable": "usable",
+        "item_id": "clean-mit-0028",
+        "sample_index": 0
+      },
+      {
+        "base_correct": false,
+        "base_finish": "stop",
+        "base_rep": false,
+        "base_tokens": 259,
+        "base_usable": "usable",
+        "cand_correct": true,
+        "cand_finish": "stop",
+        "cand_rep": false,
+        "cand_tokens": 158,
+        "cand_usable": "usable",
+        "item_id": "clean-mit-0029",
+        "sample_index": 0
+      }
+    ],
+    "net_accuracy_gain": 0.0625,
+    "paired_samples": 32,
+    "regressed": 3,
+    "rescued": 5,
+    "usability_regressions_detail": [
+      {
+        "base_correct": false,
+        "base_finish": "stop",
+        "base_rep": false,
+        "base_tokens": 595,
+        "base_usable": "usable",
+        "cand_correct": false,
+        "cand_finish": "length",
+        "cand_rep": true,
+        "cand_tokens": 2048,
+        "cand_usable": "invalid_format",
+        "item_id": "clean-mit-0004",
+        "sample_index": 0
+      },
+      {
+        "base_correct": false,
+        "base_finish": "stop",
+        "base_rep": false,
+        "base_tokens": 1197,
+        "base_usable": "usable",
+        "cand_correct": false,
+        "cand_finish": "length",
+        "cand_rep": false,
+        "cand_tokens": 2048,
+        "cand_usable": "invalid_format",
+        "item_id": "clean-mit-0018",
+        "sample_index": 0
+      }
+    ],
+    "usable_regressions": 2,
+    "usable_rescues": 1
+  },
+  "claim_scope": "wp07_clean_preservation_p50c_calibration_only",
+  "confirmation_holdout_items_spent": 0,
+  "contains_benchmark_text": false,
+  "cross_arm_comparison_v2_greedy_nothink_n32": {
+    "auto_round4b_targeted_a6": {
+      "clean_accuracy": 0.75,
+      "clean_perplexity_ratio": 1.0288665865271374,
+      "corr_regressed": 2,
+      "corr_rescued": 4,
+      "net_accuracy_gain": 0.0625,
+      "passes_strict_zero_flip_gate": false,
+      "usable_before_after": [
+        30,
+        30
+      ],
+      "usable_regressed": 2,
+      "usable_rescued": 2
+    },
+    "auto_round5_targeted_a4": {
+      "clean_accuracy": 0.71875,
+      "clean_perplexity_ratio": 1.0132669499199367,
+      "corr_regressed": 5,
+      "corr_rescued": 6,
+      "net_accuracy_gain": 0.03125,
+      "passes_strict_zero_flip_gate": false,
+      "usable_before_after": [
+        30,
+        30
+      ],
+      "usable_regressed": 2,
+      "usable_rescued": 2
+    },
+    "published_p50c_wp01_replay": {
+      "clean_accuracy": 0.75,
+      "clean_perplexity_ratio": 0.9900910094549372,
+      "corr_regressed": 3,
+      "corr_rescued": 5,
+      "net_accuracy_gain": 0.0625,
+      "passes_strict_zero_flip_gate": false,
+      "usable_before_after": [
+        30,
+        29
+      ],
+      "usable_regressed": 2,
+      "usable_rescued": 1
+    }
+  },
+  "evidence_label": "locally_reproduced",
+  "hardware_and_runtime": {
+    "code_commit": "744a0b5",
+    "device": "NVIDIA L4 (sm_89, 22.03 GiB VRAM)",
+    "drive_run_folder": "llm-loop-fix/qwen35_0.8b_runs_clean_cal_v2",
+    "packages": {
+      "math_verify": "0.9.0",
+      "python": "3.13.18",
+      "safetensors": "0.8.0",
+      "torch": "2.14.0",
+      "transformers": "5.24.1",
+      "vllm": "0.35.0"
+    },
+    "runtime_label": "native:strict-bf16:vllm:0.35.0"
+  },
+  "hardware_telemetry": {
+    "base": {
+      "cap_hits": 2,
+      "elapsed_seconds": 326.3,
+      "peak_vram_mib": 17367.12,
+      "tokens_per_second": 43.63,
+      "total_records": 32
+    },
+    "wp01_replay": {
+      "cap_hits": 3,
+      "elapsed_seconds": 79.12,
+      "peak_vram_mib": 17365.12,
+      "tokens_per_second": 187.96,
+      "total_records": 32
+    }
+  },
+  "key_findings": [
+    "Even the human-published p50c repair (wp01_replay) \u2014 which lowers clean perplexity to 0.9901x (4.0168 -> 3.9770) and raises net clean accuracy +6.25 pp (68.75% 22/32 -> 75.00% 24/32) \u2014 FAILS the uncalibrated 0/32 per-item zero-flip gate under v2_greedy_nothink, with 3 stop->stop greedy correctness flips (clean-mit-0014, 0019, 0025; +5/-3) and 2 usability regressions (clean-mit-0004, 0018; 30/32 -> 29/32, +1/-2).",
+    "The two p50c usability regressions (clean-mit-0004 and clean-mit-0018, both already-wrong base items hitting the 2048-token cap) are the EXACT same two items that tripped usability under automatic Round 4b targeted_a6.",
+    "Automatic Round 4b targeted_a6 (L23.mlp + L19.mlp, alpha=6.0) actually achieved FEWER greedy clean correctness flips than published p50c (2 vs 3), MATCHED p50c's +6.25 pp net clean accuracy (75.00%), and BEAT p50c on clean usability (30/32 vs 29/32) while keeping clean PPL at 1.0289x.",
+    "This empirically calibrates a prospective v2 clean-preservation policy for Round 6 (applied prospectively to a fresh disjoint N=32 holdout excluding all 112 spent confirmation items): non-negative net clean accuracy (candidate_accuracy >= baseline_accuracy), bounded per-item greedy correctness flip cap calibrated against p50c (3..5), max_clean_usability_regressions=2 (matching p50c), max_clean_perplexity_ratio=1.25, and max_clean_tail_degenerations=0."
+  ],
+  "provenance": {
+    "base_perplexity_sha256": "4fe8317dc7b961052cbeb22b3c82f0c0f15481cc54ffdb0e956400def6259f6e",
+    "base_safetensors_sha256": "04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696",
+    "clean_calibration_report_receipt_sha256": "8ecd369a2b82da71694dd12830ff2be59c66b8bf5159cf21e862c2802ed94d0f",
+    "clean_calibration_summary_sha256": "7b4ffc9716d3c96d35050282c3c439969513521dcfd9773e411740cd6d7506cc",
+    "clean_profile": "v2_greedy_nothink",
+    "clean_run_sha256": "dff40ae451ca74652ea685f2712ce3681edfd266bbfc52ce061fc3d640d9f098",
+    "wp01_replay_perplexity_sha256": "17cc7de6dccfcd70d59640a723444af20b82c20beff5aa47c809c6a483b7d7d9",
+    "wp01_replay_safetensors_sha256": "bd5c223dc7d0ed48a6857f798a94da6ec46c40b9ff4e7bc31872dba10f943ae5",
+    "wp01_stage_receipt_sha256": "aac7b9c7807502585ba0691ee606910ad9df15e873b3d57145349cb9f3eceb86"
+  },
+  "record_type": "live_hardware_execution_evidence_receipt",
+  "recorded_date": "2026-12-11",
+  "repair_acceptance_validated": false,
+  "schema_version": 1,
+  "validated_export_enabled": false
+}
