@@ -1234,6 +1234,11 @@ def evaluate_confirmation_gate(
                 gate_failures.append("confirmation_unusable_rescued_answer")
             if conf_summary["usable_regressions"] > active_policy.max_confirmation_usability_regressions:
                 gate_failures.append("confirmation_usability_regression_exceeded")
+            if (
+                conf_summary["usable_regressions"] > 0
+                and conf_summary["usable_rescues"] <= conf_summary["usable_regressions"]
+            ):
+                gate_failures.append("confirmation_net_usability_not_improved")
     if not conf_summary["tail_health_complete"]:
         if not active_policy.allow_unavailable_tail_health:
             validation_failures.append("confirmation_tail_health_unavailable")

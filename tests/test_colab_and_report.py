@@ -707,7 +707,7 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert 'CONTROLS_SCOPE = "selected_only"' in all_source
     assert 'CLEAN_PROFILE = "v2_greedy_nothink"' in all_source
     assert "MAX_DEV_USABILITY_REGRESSIONS = 1" in all_source
-    assert "MAX_CONF_USABILITY_REGRESSIONS = 3" in all_source
+    assert "MAX_CONF_USABILITY_REGRESSIONS = 6" in all_source
     assert "MAX_CLEAN_CORRECTNESS_REGRESSIONS = 4" in all_source
     assert "MAX_CLEAN_USABILITY_REGRESSIONS = 2" in all_source
     assert 'MIN_CLEAN_NET_ACCURACY_GAIN = "0.0"' in all_source

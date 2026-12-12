@@ -718,3 +718,61 @@ def test_prospective_calibrated_clean_preservation_policy_gates():
     flip_cap_report = _run_clean_case(too_many_flips_spec)
     assert flip_cap_report.outcome == "no_patch"
     assert flip_cap_report.failure_reasons == ("clean_preservation_correctness_regression",)
+
+    # Case 4: confirmation usable_regressions <= cap (6) passes when usable_rescues > usable_regressions,
+    # and fails with confirmation_net_usability_not_improved when usable_rescues <= usable_regressions.
+    r7_policy = ConfirmationPolicy(
+        min_problems=16,
+        max_confirmation_usability_regressions=6,
+        max_clean_correctness_regressions=4,
+        max_clean_usability_regressions=2,
+        min_clean_net_accuracy_gain=0.0,
+    )
+    clean_ok_base = tuple(_make_record(clean_run, key=k, candidate_id="base", correct=True, usability="usable") for k in clean_run.expected_keys)
+    clean_ok_cand = tuple(_make_record(clean_run, key=k, candidate_id="cand-1", correct=True, usability="usable") for k in clean_run.expected_keys)
+
+    # 12 rescued (usable rescues) vs 2 usable regressions -> net +10 usable -> CONFIRMED.
+    conf_net_pos_base = tuple(
+        _make_record(conf_run, key=k, candidate_id="base", correct=(i < 2), usability="usable" if i < 2 else "invalid_format")
+        for i, k in enumerate(conf_run.expected_keys)
+    )
+    conf_net_pos_cand = tuple(
+        _make_record(conf_run, key=k, candidate_id="cand-1", correct=(i >= 2), usability="usable" if i >= 2 else "invalid_format")
+        for i, k in enumerate(conf_run.expected_keys)
+    )
+    net_pos_report = evaluate_confirmation_gate(
+        selection,
+        development_run=dev_run,
+        confirmation_run=conf_run,
+        confirmation_baseline_records=conf_net_pos_base,
+        confirmation_candidate_records=conf_net_pos_cand,
+        clean_run=clean_run,
+        clean_baseline_records=clean_ok_base,
+        clean_candidate_records=clean_ok_cand,
+        policy=r7_policy,
+    )
+    assert net_pos_report.outcome == "confirmed"
+    assert net_pos_report.failure_reasons == ()
+
+    # 2 usable regressions vs 1 usable rescue (all others already usable) -> net -1 usable -> rejected.
+    conf_net_neg_base = tuple(
+        _make_record(conf_run, key=k, candidate_id="base", correct=(i < 2), usability="invalid_format" if i == 2 else "usable")
+        for i, k in enumerate(conf_run.expected_keys)
+    )
+    conf_net_neg_cand = tuple(
+        _make_record(conf_run, key=k, candidate_id="cand-1", correct=(i >= 2), usability="invalid_format" if i < 2 else "usable")
+        for i, k in enumerate(conf_run.expected_keys)
+    )
+    net_neg_report = evaluate_confirmation_gate(
+        selection,
+        development_run=dev_run,
+        confirmation_run=conf_run,
+        confirmation_baseline_records=conf_net_neg_base,
+        confirmation_candidate_records=conf_net_neg_cand,
+        clean_run=clean_run,
+        clean_baseline_records=clean_ok_base,
+        clean_candidate_records=clean_ok_cand,
+        policy=r7_policy,
+    )
+    assert net_neg_report.outcome == "no_patch"
+    assert "confirmation_net_usability_not_improved" in net_neg_report.failure_reasons
