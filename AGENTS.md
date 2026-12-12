@@ -302,11 +302,13 @@ force-push. A blocked push does not invalidate local work or authorize expansion
     `targeted_a6` had *fewer* greedy clean flips (`2` vs `3`), matched `+6.25 pp`
     clean accuracy, and beat `p50c` on clean usability (`30/32` vs `29/32`).
 - **Active state:** keep `export_validated_checkpoint` and CLI `run` disabled.
-  **Step 3 (next, pending user direction on clean-flip cap):** implement the
-  prospective `p50c`-calibrated v2 clean-preservation policy (`min_clean_net_accuracy_gain
-  >= 0.0`, calibrated clean flip/usability caps, `PPL <= 1.25×`, `0` tail
-  degenerations; keeping `0/32` as code default) and run **Round 6** (`ALPHAS=2.0,4.0,6.0`)
-  on a fresh disjoint `CONF_COUNT=32` holdout excluding **ALL FOUR spent confirmation
+  **Step 3 implemented (ready for Round 6):** prospective `p50c`-calibrated v2
+  clean-preservation knobs (`--max-clean-correctness-regressions 4`,
+  `--max-clean-usability-regressions 2`, `--min-clean-net-accuracy-gain 0.0`,
+  `--max-confirmation-usability-regressions 3`, `PPL <= 1.25×`, `0` tail
+  degenerations; keeping strict `0/32` as the code default) and Round 6 Colab
+  defaults (`ALPHAS=2.0,4.0,6.0`) are wired and tested. Next: run **Round 6** on
+  a fresh disjoint `CONF_COUNT=32` holdout excluding **ALL FOUR spent confirmation
   manifests** (`d76e29fc...` R1 + `c0b3c243...` R4 + `e2e83311...` R4b +
   `ca6de3ab...` R5 = **`112` items**) via `EXCLUDE_RUN_MANIFESTS`.
   The [advisory pilot][harness-pilot] remains fixture-tested only;

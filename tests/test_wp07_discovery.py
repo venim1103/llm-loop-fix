@@ -1744,13 +1744,22 @@ def test_v2_greedy_nothink_clean_profile_and_vllm_greedy_sampling(tmp_path: Path
             "--clean-profile",
             "v2_greedy_nothink",
             "--max-confirmation-usability-regressions",
+            "3",
+            "--max-clean-correctness-regressions",
+            "4",
+            "--max-clean-usability-regressions",
             "2",
+            "--min-clean-net-accuracy-gain",
+            "0.0",
         ],
     )
     cli.main()
     bud_payload = json.loads(capsys.readouterr().out)
     assert bud_payload["clean_profile"] == "v2_greedy_nothink"
-    assert bud_payload["max_confirmation_usability_regressions"] == 2
+    assert bud_payload["max_confirmation_usability_regressions"] == 3
+    assert bud_payload["max_clean_correctness_regressions"] == 4
+    assert bud_payload["max_clean_usability_regressions"] == 2
+    assert bud_payload["min_clean_net_accuracy_gain"] == 0.0
 
     trial_path = tmp_path / "trial_r4b.json"
     trial_path.write_text(
@@ -1771,7 +1780,10 @@ def test_v2_greedy_nothink_clean_profile_and_vllm_greedy_sampling(tmp_path: Path
         output_json_path=tmp_path / "summary_r4b.json",
     )
     assert summary["clean_profile"] == "v2_greedy_nothink"
-    assert summary["max_confirmation_usability_regressions"] == 2
+    assert summary["max_confirmation_usability_regressions"] == 3
+    assert summary["max_clean_correctness_regressions"] == 4
+    assert summary["max_clean_usability_regressions"] == 2
+    assert summary["min_clean_net_accuracy_gain"] == 0.0
 
     # Runner discovery_splits_match enforces CLEAN_PROFILE match and rejects mismatch
     import re

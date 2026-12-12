@@ -619,3 +619,102 @@ def test_confirmation_gate_rejects_near_duplicate_clean_prompt_overlap():
     assert report.outcome == "validation_failed"
     assert report.overlap_disjoint is False
     assert "clean_preservation_prompt_overlap" in report.failure_reasons
+
+
+def test_prospective_calibrated_clean_preservation_policy_gates():
+    # Default policy preserves strict 0/32 caps and omits min_clean_net_accuracy_gain.
+    default_policy = ConfirmationPolicy()
+    assert default_policy.max_clean_correctness_regressions == 0
+    assert default_policy.max_clean_usability_regressions == 0
+    assert default_policy.min_clean_net_accuracy_gain is None
+    assert "min_clean_net_accuracy_gain" not in default_policy.to_dict()
+
+    # Prospective calibrated policy hashes cleanly and round-trips through from_dict.
+    cal_policy = ConfirmationPolicy(
+        min_problems=16,
+        max_confirmation_usability_regressions=3,
+        max_clean_correctness_regressions=4,
+        max_clean_usability_regressions=2,
+        min_clean_net_accuracy_gain=0.0,
+    )
+    assert cal_policy.sha256 != ConfirmationPolicy(min_problems=16).sha256
+    assert ConfirmationPolicy.from_dict(cal_policy.to_dict()) == cal_policy
+
+    for bad_val in (float("nan"), float("inf"), -1.5, 1.5, True):
+        try:
+            ConfirmationPolicy(min_clean_net_accuracy_gain=bad_val)  # type: ignore[arg-type]
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"Expected ValueError for min_clean_net_accuracy_gain={bad_val!r}")
+
+    dev_run = _make_run("development", 4, prefix="cal-dev", samples_per_item=1)
+    conf_run = _make_run("confirmation", 16, prefix="cal-conf", samples_per_item=1)
+    clean_run = _make_run("clean_reference", 12, prefix="cal-clean", samples_per_item=1)
+
+    dev_base = tuple(_make_record(dev_run, key=k, candidate_id="base", correct=False) for k in dev_run.expected_keys)
+    dev_cand = tuple(_make_record(dev_run, key=k, candidate_id="cand-1", correct=True) for k in dev_run.expected_keys)
+    selection = select_development_candidate(
+        dev_run,
+        dev_base,
+        baseline_candidate_id="base",
+        candidates=[(CandidateSelectionSpec("cand-1", 1.0), dev_cand)],
+    )
+    assert selection.outcome == "selected"
+
+    conf_base = tuple(_make_record(conf_run, key=k, candidate_id="base", correct=False) for k in conf_run.expected_keys)
+    conf_cand = tuple(_make_record(conf_run, key=k, candidate_id="cand-1", correct=True) for k in conf_run.expected_keys)
+
+    def _run_clean_case(clean_pairs_spec: list[tuple[bool, str, bool, str]]):
+        clean_base = tuple(
+            _make_record(clean_run, key=k, candidate_id="base", correct=bc, usability=bu)
+            for k, (bc, bu, _cc, _cu) in zip(clean_run.expected_keys, clean_pairs_spec)
+        )
+        clean_cand = tuple(
+            _make_record(clean_run, key=k, candidate_id="cand-1", correct=cc, usability=cu)
+            for k, (_bc, _bu, cc, cu) in zip(clean_run.expected_keys, clean_pairs_spec)
+        )
+        return evaluate_confirmation_gate(
+            selection,
+            development_run=dev_run,
+            confirmation_run=conf_run,
+            confirmation_baseline_records=conf_base,
+            confirmation_candidate_records=conf_cand,
+            clean_run=clean_run,
+            clean_baseline_records=clean_base,
+            clean_candidate_records=clean_cand,
+            policy=cal_policy,
+        )
+
+    # Case 1: 2 flips + 1 usability regression balanced by 3 rescues -> net +1 (+8.33 pp) -> CONFIRMED.
+    pass_spec = [
+        (True, "usable", False, "usable"),
+        (True, "usable", False, "invalid_format"),
+        (False, "usable", True, "usable"),
+        (False, "usable", True, "usable"),
+        (False, "invalid_format", True, "usable"),
+    ] + [(True, "usable", True, "usable")] * 7
+    ok_report = _run_clean_case(pass_spec)
+    assert ok_report.outcome == "confirmed"
+    assert ok_report.failure_reasons == ()
+    assert ok_report.eligible_for_validated_export is True
+
+    # Case 2: 2 flips (<=4) but only 1 rescue -> net accuracy drops -> rejected by min_clean_net_accuracy_gain.
+    net_drop_spec = [
+        (True, "usable", False, "usable"),
+        (True, "usable", False, "usable"),
+        (False, "usable", True, "usable"),
+    ] + [(True, "usable", True, "usable")] * 9
+    net_drop_report = _run_clean_case(net_drop_spec)
+    assert net_drop_report.outcome == "no_patch"
+    assert net_drop_report.failure_reasons == ("clean_preservation_net_accuracy_regression",)
+
+    # Case 3: 5 flips (>4) even with 6 rescues (net +1) -> rejected by max_clean_correctness_regressions.
+    too_many_flips_spec = (
+        [(True, "usable", False, "usable")] * 5
+        + [(False, "usable", True, "usable")] * 6
+        + [(True, "usable", True, "usable")]
+    )
+    flip_cap_report = _run_clean_case(too_many_flips_spec)
+    assert flip_cap_report.outcome == "no_patch"
+    assert flip_cap_report.failure_reasons == ("clean_preservation_correctness_regression",)

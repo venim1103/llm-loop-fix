@@ -859,6 +859,7 @@ class ConfirmationPolicy:
     allow_unavailable_tail_health: bool = False
     require_clean_preservation: bool = True
     max_clean_correctness_regressions: int = 0
+    min_clean_net_accuracy_gain: float | None = None
     max_clean_tail_degenerations: int = 0
     max_clean_usability_regressions: int = 0
     require_clean_perplexity: bool = False
@@ -897,6 +898,9 @@ class ConfirmationPolicy:
             value = getattr(self, name)
             if type(value) is not int or value < 0:
                 raise ValueError(f"{name} must be a nonnegative integer")
+        if self.min_clean_net_accuracy_gain is not None:
+            if not _is_plain_finite(self.min_clean_net_accuracy_gain) or not -1.0 <= float(self.min_clean_net_accuracy_gain) <= 1.0:
+                raise ValueError("min_clean_net_accuracy_gain must be finite and in [-1.0, 1.0]")
         if not _is_plain_finite(self.max_clean_perplexity_ratio) or self.max_clean_perplexity_ratio < 1.0:
             raise ValueError("max_clean_perplexity_ratio must be finite and >= 1.0")
         if not _is_plain_finite(self.near_duplicate_threshold) or not 0.0 < self.near_duplicate_threshold <= 1.0:
@@ -905,7 +909,7 @@ class ConfirmationPolicy:
             raise ValueError("schema_version must be 1")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "schema_version": self.schema_version,
             "min_problems": self.min_problems,
             "confidence_level": float(self.confidence_level),
@@ -925,6 +929,9 @@ class ConfirmationPolicy:
             "max_clean_perplexity_ratio": float(self.max_clean_perplexity_ratio),
             "near_duplicate_threshold": float(self.near_duplicate_threshold),
         }
+        if self.min_clean_net_accuracy_gain is not None:
+            payload["min_clean_net_accuracy_gain"] = float(self.min_clean_net_accuracy_gain)
+        return payload
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ConfirmationPolicy":
@@ -1276,8 +1283,14 @@ def evaluate_confirmation_gate(
         clean_summary = _summarize_paired_batch(clean_pairs)
         if not clean_summary["quality_complete"]:
             validation_failures.append("clean_preservation_quality_incomplete")
-        elif clean_summary["regressed"] > active_policy.max_clean_correctness_regressions:
-            gate_failures.append("clean_preservation_correctness_regression")
+        else:
+            if clean_summary["regressed"] > active_policy.max_clean_correctness_regressions:
+                gate_failures.append("clean_preservation_correctness_regression")
+            if (
+                active_policy.min_clean_net_accuracy_gain is not None
+                and clean_summary["net_accuracy_gain"] < active_policy.min_clean_net_accuracy_gain
+            ):
+                gate_failures.append("clean_preservation_net_accuracy_regression")
         if active_policy.require_usable_answers:
             if not clean_summary["usability_complete"]:
                 validation_failures.append("clean_preservation_usability_incomplete")

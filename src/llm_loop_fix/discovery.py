@@ -111,6 +111,9 @@ class DiscoveryBudgetContract:
     controls_scope: Literal["all_alphas", "selected_only"] = "all_alphas"
     clean_profile: Literal["v1_thinking", "v2_greedy_nothink"] = "v1_thinking"
     max_confirmation_usability_regressions: int = 0
+    max_clean_correctness_regressions: int = 0
+    max_clean_usability_regressions: int = 0
+    min_clean_net_accuracy_gain: float | None = None
     runtime_label: str | None = None
     repair_acceptance_validated: bool = False
     schema_version: int = 1
@@ -144,6 +147,9 @@ def write_wp07_budget_contract(
     controls_scope: Literal["all_alphas", "selected_only"] = "all_alphas",
     clean_profile: Literal["v1_thinking", "v2_greedy_nothink"] = "v1_thinking",
     max_confirmation_usability_regressions: int = 0,
+    max_clean_correctness_regressions: int = 0,
+    max_clean_usability_regressions: int = 0,
+    min_clean_net_accuracy_gain: float | None = None,
     include_norm_matched_controls: bool = True,
     control_seed: int = 0,
     ngc_image: str | None = None,
@@ -185,6 +191,14 @@ def write_wp07_budget_contract(
         raise ValueError(f"clean_profile must be one of {DISCOVERY_CLEAN_PROFILES}")
     if type(max_confirmation_usability_regressions) is not int or max_confirmation_usability_regressions < 0:
         raise ValueError("max_confirmation_usability_regressions must be a nonnegative integer")
+    if type(max_clean_correctness_regressions) is not int or max_clean_correctness_regressions < 0:
+        raise ValueError("max_clean_correctness_regressions must be a nonnegative integer")
+    if type(max_clean_usability_regressions) is not int or max_clean_usability_regressions < 0:
+        raise ValueError("max_clean_usability_regressions must be a nonnegative integer")
+    if min_clean_net_accuracy_gain is not None:
+        if not _is_plain_finite(min_clean_net_accuracy_gain) or not -1.0 <= float(min_clean_net_accuracy_gain) <= 1.0:
+            raise ValueError("min_clean_net_accuracy_gain must be finite and in [-1.0, 1.0]")
+        min_clean_net_accuracy_gain = float(min_clean_net_accuracy_gain)
     if type(include_norm_matched_controls) is not bool:
         raise ValueError("include_norm_matched_controls must be a boolean")
     if type(top_k_matrices) is not int or top_k_matrices < 1:
@@ -307,6 +321,9 @@ def write_wp07_budget_contract(
         controls_scope=controls_scope,
         clean_profile=clean_profile,
         max_confirmation_usability_regressions=max_confirmation_usability_regressions,
+        max_clean_correctness_regressions=max_clean_correctness_regressions,
+        max_clean_usability_regressions=max_clean_usability_regressions,
+        min_clean_net_accuracy_gain=min_clean_net_accuracy_gain,
         include_norm_matched_controls=include_norm_matched_controls,
         control_seed=control_seed,
         planned_trial_arms=planned_trial_arms,
@@ -1120,6 +1137,9 @@ def summarize_wp07_discovery(
         "controls_scope": budget.get("controls_scope", "all_alphas"),
         "clean_profile": budget.get("clean_profile", "v1_thinking"),
         "max_confirmation_usability_regressions": int(budget.get("max_confirmation_usability_regressions", 0)),
+        "max_clean_correctness_regressions": int(budget.get("max_clean_correctness_regressions", 0)),
+        "max_clean_usability_regressions": int(budget.get("max_clean_usability_regressions", 0)),
+        "min_clean_net_accuracy_gain": budget.get("min_clean_net_accuracy_gain"),
         "localization_outcome": loc_outcome,
         "localization_abstention_reason": loc_abstain,
         "materialized_candidate_count": mat_count,

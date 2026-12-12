@@ -34,6 +34,9 @@ EXCLUDE_CAP_HIT_CLEAN=${EXCLUDE_CAP_HIT_CLEAN:-0}
 CONTROLS_SCOPE=${CONTROLS_SCOPE:-all_alphas}
 CLEAN_PROFILE=${CLEAN_PROFILE:-v1_thinking}
 MAX_CONF_USABILITY_REGRESSIONS=${MAX_CONF_USABILITY_REGRESSIONS:-0}
+MAX_CLEAN_CORRECTNESS_REGRESSIONS=${MAX_CLEAN_CORRECTNESS_REGRESSIONS:-0}
+MAX_CLEAN_USABILITY_REGRESSIONS=${MAX_CLEAN_USABILITY_REGRESSIONS:-0}
+MIN_CLEAN_NET_ACCURACY_GAIN=${MIN_CLEAN_NET_ACCURACY_GAIN:-}
 EXCLUDE_RUN_MANIFESTS=${EXCLUDE_RUN_MANIFESTS:-}
 INCLUDE_CONTROLS=${INCLUDE_CONTROLS:-1}
 CONTROL_SEED=${CONTROL_SEED:-0}
@@ -74,7 +77,10 @@ Environment variables:
   EXCLUDE_CAP_HIT_CLEAN     1 to exclude 32K cap-hit records from clean contrastive mean (default: 0)
   CONTROLS_SCOPE            Causal control evaluation scope: all_alphas (default) | selected_only
   CLEAN_PROFILE             Clean-preservation decoding profile: v1_thinking (default) | v2_greedy_nothink
-  MAX_CONF_USABILITY_REGRESSIONS  Prospective confirmation usability regression cap (default: 0)
+  MAX_CONF_USABILITY_REGRESSIONS     Prospective confirmation usability regression cap (default: 0)
+  MAX_CLEAN_CORRECTNESS_REGRESSIONS  Prospective clean correctness regression cap (default: 0)
+  MAX_CLEAN_USABILITY_REGRESSIONS    Prospective clean usability regression cap (default: 0)
+  MIN_CLEAN_NET_ACCURACY_GAIN        Optional prospective minimum clean net accuracy gain (e.g. 0.0)
   EXCLUDE_RUN_MANIFESTS     Optional comma-separated prior run.json paths to exclude from fresh splits
   CLEANUP_POLICY            prune_controls_immediately (default) | prune_after_select | keep_all
   GPU_MEM_UTIL              vLLM gpu_memory_utilization (default: 0.80)
@@ -158,6 +164,21 @@ esac
 
 if ! [[ "$MAX_CONF_USABILITY_REGRESSIONS" =~ ^[0-9]+$ ]]; then
     printf 'ERROR: MAX_CONF_USABILITY_REGRESSIONS must be a nonnegative integer (got %s)\n' "$MAX_CONF_USABILITY_REGRESSIONS" >&2
+    exit 2
+fi
+
+if ! [[ "$MAX_CLEAN_CORRECTNESS_REGRESSIONS" =~ ^[0-9]+$ ]]; then
+    printf 'ERROR: MAX_CLEAN_CORRECTNESS_REGRESSIONS must be a nonnegative integer (got %s)\n' "$MAX_CLEAN_CORRECTNESS_REGRESSIONS" >&2
+    exit 2
+fi
+
+if ! [[ "$MAX_CLEAN_USABILITY_REGRESSIONS" =~ ^[0-9]+$ ]]; then
+    printf 'ERROR: MAX_CLEAN_USABILITY_REGRESSIONS must be a nonnegative integer (got %s)\n' "$MAX_CLEAN_USABILITY_REGRESSIONS" >&2
+    exit 2
+fi
+
+if [[ -n "$MIN_CLEAN_NET_ACCURACY_GAIN" ]] && ! [[ "$MIN_CLEAN_NET_ACCURACY_GAIN" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; then
+    printf 'ERROR: MIN_CLEAN_NET_ACCURACY_GAIN must be a finite number or empty (got %s)\n' "$MIN_CLEAN_NET_ACCURACY_GAIN" >&2
     exit 2
 fi
 
@@ -1058,11 +1079,16 @@ stage_discovery() {
         --controls-scope "$CONTROLS_SCOPE"
         --clean-profile "$CLEAN_PROFILE"
         --max-confirmation-usability-regressions "$MAX_CONF_USABILITY_REGRESSIONS"
+        --max-clean-correctness-regressions "$MAX_CLEAN_CORRECTNESS_REGRESSIONS"
+        --max-clean-usability-regressions "$MAX_CLEAN_USABILITY_REGRESSIONS"
         --control-seed "$CONTROL_SEED"
         --cleanup-policy "$CLEANUP_POLICY"
         --gpu-target "$MODE"
         --retention-dir "$RUN_DIR"
     )
+    if [[ -n "$MIN_CLEAN_NET_ACCURACY_GAIN" ]]; then
+        bud_args+=(--min-clean-net-accuracy-gain "$MIN_CLEAN_NET_ACCURACY_GAIN")
+    fi
     if [[ "$EXCLUDE_CAP_HIT_CLEAN" == "1" ]]; then
         bud_args+=(--exclude-cap-hit-clean)
     fi
@@ -1435,9 +1461,14 @@ PY
             --clean-prompt-contexts-sha256 "$clean_prompts_sha"
             --min-problems "$CONF_COUNT"
             --max-confirmation-usability-regressions "$MAX_CONF_USABILITY_REGRESSIONS"
+            --max-clean-correctness-regressions "$MAX_CLEAN_CORRECTNESS_REGRESSIONS"
+            --max-clean-usability-regressions "$MAX_CLEAN_USABILITY_REGRESSIONS"
             --envelope profile
             --output-json "$conf_json"
         )
+        if [[ -n "$MIN_CLEAN_NET_ACCURACY_GAIN" ]]; then
+            conf_args+=(--min-clean-net-accuracy-gain "$MIN_CLEAN_NET_ACCURACY_GAIN")
+        fi
         if [[ -z "$WHITESPACE_TOKEN_IDS" && "$ALLOW_UNAVAILABLE_TAIL_HEALTH" == "1" ]]; then
             conf_args+=(--allow-unavailable-tail-health)
         fi

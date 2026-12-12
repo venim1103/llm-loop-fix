@@ -703,15 +703,18 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert 'CONTRASTIVE_MODE = "pooled"' in all_source
     assert "ONSET_WINDOW" in all_source
     assert "EXCLUDE_CAP_HIT_CLEAN = False" in all_source
-    assert 'ALPHAS = "2.0,3.0,4.0"' in all_source
+    assert 'ALPHAS = "2.0,4.0,6.0"' in all_source
     assert 'CONTROLS_SCOPE = "selected_only"' in all_source
     assert 'CLEAN_PROFILE = "v2_greedy_nothink"' in all_source
     assert "MAX_CONF_USABILITY_REGRESSIONS = 3" in all_source
+    assert "MAX_CLEAN_CORRECTNESS_REGRESSIONS = 4" in all_source
+    assert "MAX_CLEAN_USABILITY_REGRESSIONS = 2" in all_source
+    assert 'MIN_CLEAN_NET_ACCURACY_GAIN = "0.0"' in all_source
     assert "EXCLUDE_RUN_MANIFESTS" in all_source
     assert '"calibrate-clean"' in all_source
     assert "clean_calibration_report.html" in all_source
 
-    # Verify runner script syntax, telemetry completion resume guard, runtime-label, Round-2/3/4b wiring, calibrate-clean, and confirm wiring.
+    # Verify runner script syntax, telemetry completion resume guard, runtime-label, Round-2/3/4b/6 wiring, calibrate-clean, and confirm wiring.
     assert _RUNNER_SCRIPT.is_file()
     runner_text = _RUNNER_SCRIPT.read_text(encoding="utf-8")
     assert "stage-wp01" in runner_text
@@ -733,6 +736,9 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "--controls-scope" in runner_text
     assert "--clean-profile" in runner_text
     assert "--max-confirmation-usability-regressions" in runner_text
+    assert "--max-clean-correctness-regressions" in runner_text
+    assert "--max-clean-usability-regressions" in runner_text
+    assert "--min-clean-net-accuracy-gain" in runner_text
     assert "--exclude-run-manifest" in runner_text
     assert "telem_dirs" in runner_text
     assert "confirm-repair" in runner_text

@@ -16,15 +16,15 @@ Follow [section 4][live-queue] for the active queue, Round-5 + `p50c` calibratio
 synthesis, and the **Step-3 prospective calibrated clean-preservation policy + Round 6**
 next step. Closed hard budgets and historical constraints remain unchanged.
 
-**Current milestone (Step 3): implement the prospective `p50c`-calibrated v2
-clean-preservation policy (non-negative net clean accuracy `candidate_accuracy >=
-baseline_accuracy`, bounded greedy clean flip cap calibrated against `p50c`'s `3`,
-`max_clean_usability_regressions=2` matching `p50c`, `PPL <= 1.25×`, `0` tail
-degenerations; keeping strict `0/32` as the code default and `export_validated_checkpoint`
-disabled until confirmation passes) and run Round 6 (`ALPHAS=2.0,4.0,6.0`,
-`pooled + all_pos_sum + loop_excess`) on a fresh disjoint `CONF_COUNT=32` holdout
-excluding ALL FOUR spent confirmation manifests — Round 1 (`d76e29fc...`, 16 items),
-Round 4 (`c0b3c243...`, 32 items), Round 4b (`e2e83311...`, 32 items), and Round 5
+**Current milestone (Round 6 ready): run Round 6 (`ALPHAS=2.0,4.0,6.0`,
+`pooled + all_pos_sum + loop_excess`, prospective `CLEAN_PROFILE=v2_greedy_nothink`,
+`MAX_CONF_USABILITY_REGRESSIONS=3`, and `p50c`-calibrated clean-preservation caps
+`MAX_CLEAN_CORRECTNESS_REGRESSIONS=4`, `MAX_CLEAN_USABILITY_REGRESSIONS=2`,
+`MIN_CLEAN_NET_ACCURACY_GAIN=0.0`, `PPL <= 1.25×`, `0` tail degenerations; strict
+`0/32` remains the code default and `export_validated_checkpoint` remains disabled
+until confirmation passes) on a fresh disjoint `CONF_COUNT=32` holdout excluding
+ALL FOUR spent confirmation manifests — Round 1 (`d76e29fc...`, 16 items), Round 4
+(`c0b3c243...`, 32 items), Round 4b (`e2e83311...`, 32 items), and Round 5
 (`ca6de3ab...`, 32 items) = `112` items total.**
 WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K strict-BF16 pilot
 (`+40.6 pp`), WP05 live 32K probing/localization, WP06 post-cast Frobenius norm-matched
