@@ -696,14 +696,17 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert "_run_streaming" in all_source
     assert "stderr=subprocess.STDOUT" in all_source
     assert "subprocess.run(" not in all_source
+    assert "DIAG_COUNT = 32" in all_source
     assert "TOP_K_MATRICES" in all_source
+    assert "TOP_K_COLUMNS = 32" in all_source
+    assert '"TOP_K_COLUMNS": str(TOP_K_COLUMNS)' in all_source
     assert "TARGET_FAMILY" in all_source
     assert 'MATRIX_SCORE = "all_pos_sum"' in all_source
     assert 'COLUMN_SCORE = "loop_excess"' in all_source
     assert 'CONTRASTIVE_MODE = "pooled"' in all_source
     assert "ONSET_WINDOW" in all_source
     assert "EXCLUDE_CAP_HIT_CLEAN = False" in all_source
-    assert 'ALPHAS = "2.0,4.0,5.0"' in all_source
+    assert 'ALPHAS = "2.0,3.0,4.0"' in all_source
     assert 'CONTROLS_SCOPE = "selected_only"' in all_source
     assert 'CLEAN_PROFILE = "v2_greedy_nothink"' in all_source
     assert "MAX_DEV_USABILITY_REGRESSIONS = 1" in all_source

@@ -1,41 +1,43 @@
 # Roadmap and Step-by-Step Execution Guide
 
-Revision: 2026-12-12 (WP02a strict-BF16 pilot, WP05–WP07 Rounds 1–6 live GPU
-discovery, and Step-2 `p50c` clean calibration locally reproduced — **Round 6**
-delivering our strongest automatic repair yet (`+32.81 pp` unseen `N=32` confirm
-`18.75% -> 51.56%`, `CI=[+0.1721, +0.4841]`, `p=0.000244`, `+26` `length->stop`
-rescues, `0` wrong-answer reasoning regressions, `0` format breaks, 5th consecutive
-live WP06 pass `+18.8/+31.2 pp`, and **first-ever `clean_preservation_passed: true`**
-with PPL **`0.9779×`**, `+9.38 pp` clean acc `+6/-3`, and `28 -> 30` `+3/-1` clean
-usability — beating `p50c` on both clean PPL and usability; sole failure: `5` vs
-cap `3` stochastic `temp=0.6` confirmation cap hits -> `confirmation_no_patch`);
-`repair_acceptance_validated: false`; historical receipts keep their original dates).
+Revision: 2026-12-12 (WP02a strict-BF16 pilot, WP05–WP07 Rounds 1–7 live GPU
+discovery, and Step-2 `p50c` clean calibration locally reproduced — **Round 7**
+achieving our strongest held-out `N=32` confirmation win yet (**`+35.94 pp`**
+`21.88% -> 57.81%`, `+25/-2`, `CI=[+0.1992, +0.5195]`, `p=0.000244`, `+26/-2`
+usable = `13:1` ratio, `0` wrong-answer reasoning regressions, `0` format breaks,
+6th consecutive live WP06 pass `+34.38/+34.38 pp`, `100%` confirmation gates passed),
+while failing solely on `clean_preservation_usability_regression` (`4` vs cap `2`,
+clean PPL `1.0302×` vs R6 `0.9779×`) due to `DIAG_COUNT=16` / `TOP_K_COLUMNS=64`
+localization variance -> `confirmation_no_patch`); `repair_acceptance_validated: false`;
+historical receipts keep their original dates).
 
 **Execution state: WP02a pilot, Step-2 `p50c` clean calibration, and WP05–WP07 Rounds
-1–6 complete (`locally_reproduced`, `repair_acceptance_validated: false`).** Follow
-[section 4][live-queue] for the active queue, Round-6 forensic synthesis, and
-**Round 7 (`MAX_CONF_USABILITY_REGRESSIONS=6` + net usability improvement guard)**
+1–7 complete (`locally_reproduced`, `repair_acceptance_validated: false`).** Follow
+[section 4][live-queue] for the active queue, Round-7 forensic synthesis, and
+**Round 8 (`DIAG_COUNT=32`, `TOP_K_COLUMNS=32`, `ALPHAS=2.0,3.0,4.0`, zero gate relaxation)**
 next step. Closed hard budgets and historical constraints remain unchanged.
 
-**Current milestone (Round 7 ready): run Round 7 (`ALPHAS=2.0,4.0,5.0`,
-`pooled + all_pos_sum + loop_excess`, prospective `CLEAN_PROFILE=v2_greedy_nothink`,
+**Current milestone (Round 8 ready): run Round 8 (`DIAG_COUNT=32`, `TOP_K_COLUMNS=32`,
+`ALPHAS=2.0,3.0,4.0`, `pooled + all_pos_sum + loop_excess`, keeping all Round-7
+prospective gates unchanged: `CLEAN_PROFILE=v2_greedy_nothink`,
 `MAX_DEV_USABILITY_REGRESSIONS=1`, `MAX_CONF_USABILITY_REGRESSIONS=6` paired with
 the net usability improvement guard `usable_rescues > usable_regressions`, and
 `p50c`-calibrated clean-preservation caps `MAX_CLEAN_CORRECTNESS_REGRESSIONS=4`,
 `MAX_CLEAN_USABILITY_REGRESSIONS=2`, `MIN_CLEAN_NET_ACCURACY_GAIN=0.0`, `PPL <= 1.25×`,
 `0` tail degenerations; strict `0` caps remain the CLI/code default and
 `export_validated_checkpoint` remains disabled until confirmation passes) on a fresh
-disjoint `CONF_COUNT=32` holdout excluding ALL FIVE spent confirmation manifests —
+disjoint `CONF_COUNT=32` holdout excluding ALL SIX spent confirmation manifests —
 Round 1 (`d76e29fc...`, 16), Round 4 (`c0b3c243...`, 32), Round 4b (`e2e83311...`, 32),
-Round 5 (`ca6de3ab...`, 32), and Round 6 (`ae183f82...`, 32) = `144` items total.**
+Round 5 (`ca6de3ab...`, 32), Round 6 (`ae183f82...`, 32), and Round 7 (`e19952dc...`, 32)
+= `176` items total.**
 WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K strict-BF16 pilot
 (`+40.6 pp`), WP05 live 32K probing/localization, WP06 post-cast Frobenius norm-matched
-causal controls (5 consecutive live passes: R1 `+34.4/+25.0 pp`, R4 `+28.1/+12.5 pp`,
-R4b `+34.4/+25.0 pp`, R5 `+25.0/+21.9 pp`, R6 `+18.8/+31.2 pp`), WP07 `N=32` held-out
-statistical confirmation (R6: **`+32.81 pp`, `51.56%`, `CI=[+0.172, +0.484]`,
-`p=0.000244`, `0` wrong-answer reasoning regressions, `0` format breaks**), and
-**`clean_preservation_passed: true`** (R6: PPL **`0.9779×`**, `+9.38 pp` `+6/-3`,
-`28 -> 30` `+3/-1`) have all been locally reproduced.
+causal controls (6 consecutive live passes: R1 `+34.4/+25.0 pp`, R4 `+28.1/+12.5 pp`,
+R4b `+34.4/+25.0 pp`, R5 `+25.0/+21.9 pp`, R6 `+18.8/+31.2 pp`, R7 `+34.4/+34.4 pp`),
+WP07 `N=32` held-out statistical confirmation (R7: **`+35.94 pp`, `57.81%`,
+`CI=[+0.199, +0.520]`, `p=0.000244`, `+26/-2` usable, `0` wrong-answer reasoning
+regressions, `0` format breaks**), and `clean_preservation_passed: true` (R6: PPL
+`0.9779×`, `+9.38 pp` `+6/-3`, `28 -> 30` `+3/-1`) have all been locally reproduced.
 `export_validated_checkpoint` and CLI `run` remain disabled. Machine-readable provenance
 is recorded in [wp02a-wp07-live-l4-evidence-20261206.json](wp02a-wp07-live-l4-evidence-20261206.json),
 [wp07-round2-live-l4-evidence-20261208.json](wp07-round2-live-l4-evidence-20261208.json),
@@ -45,7 +47,8 @@ is recorded in [wp02a-wp07-live-l4-evidence-20261206.json](wp02a-wp07-live-l4-ev
 [wp07-round4b-live-l4-evidence-20261211.json](wp07-round4b-live-l4-evidence-20261211.json),
 [wp07-round5-live-l4-evidence-20261211.json](wp07-round5-live-l4-evidence-20261211.json),
 [wp07-clean-calibration-p50c-20261211.json](wp07-clean-calibration-p50c-20261211.json),
-and [wp07-round6-live-l4-evidence-20261212.json](wp07-round6-live-l4-evidence-20261212.json).
+[wp07-round6-live-l4-evidence-20261212.json](wp07-round6-live-l4-evidence-20261212.json),
+and [wp07-round7-live-l4-evidence-20261212.json](wp07-round7-live-l4-evidence-20261212.json).
 
 Start with the [live queue][live-queue], [2026-12-04 deep review][deep-review],
 and [AGENTS.md][agent-workflow]. Technical contracts remain in
@@ -563,6 +566,13 @@ relaxing frozen acceptance thresholds without explicit user direction):
 - **WP07 `N=32` Confirmation (`ae183f82...`, `64` samples, now SPENT -> `144` total spent):** jumped **`18.75% (12/64) -> 51.56% (33/64)` (`+32.81 pp`, `+26/-5`, `17/13/2` problems, `95% CI=[+0.1721, +0.4841]`, `p=0.000244`)**, `26/26` rescues `length -> stop`, **`0` wrong-answer reasoning regressions**, **`0` `stop -> invalid_format` format breaks**. Sole failure reason: `confirmation_usability_regression_exceeded` (`5` vs cap `3`, all 5 stochastic `temp=0.6` 32K cap hits against `25` usable rescues = `5:1` ratio).
 - **Round 7 setup:** prospectively raise `MAX_CONF_USABILITY_REGRESSIONS=6` (`<= 9.4%` of 64 stochastic samples, paired with mandatory net usability improvement `usable_rescues > usable_regressions`) on a fresh disjoint `CONF_COUNT=32` holdout excluding all `144` spent items (`R1+R4+R4b+R5+R6`).
 
+**Live Round-7 WP05–WP07 execution (`locally_reproduced` 2026-12-12, `00a3e11` — RECORD `+35.94 pp` HELD-OUT CONFIRMATION PASS `57.81%`, 6th WP06 PASS, CLEAN VARIANCE DIAGNOSED, `overall_outcome=confirmation_no_patch`; provenance in [wp07-round7-live-l4-evidence-20261212.json](wp07-round7-live-l4-evidence-20261212.json)):**
+- **Runtime & hygiene:** `native:strict-bf16:vllm:0.35.0` on `NVIDIA L4`; `11` telemetry files in `11,992.4 s` (`3.33 h`; `diag 23.0 m`, `dev 6 arms 113.7 m`, `confirm 2 arms 60.5 m`, `clean 2 arms 2.7 m`), peak VRAM `17,615.12 MiB`, `9/9` pruned reclaiming `14.64 GiB`; cleanly excluded `144` prior confirmation items (`R1+R4+R4b+R5+R6`, `disjoint_verified=true`).
+- **Localization, Dev (`b9ecb7da...`), & WP06 Controls (6th consecutive live pass, `rel_err <= 2.6e-7`):** edited `#1 L19.mlp.down_proj` + `#2 L23.mlp.down_proj` (`ALPHAS=2.0,4.0,5.0`); `targeted_a4` (`+25.00 pp` dev `12.50% -> 37.50%`, `+8/-0`, `0` dev usability regressions, PPL `1.0302×`, `‖ΔW‖_F=1.3480`) beat **both** `ctrl_dir_a4` (`3.12%`, `-9.38 pp`) and `ctrl_col_a4` (`3.12%`, `-9.38 pp`) by **`+34.38 pp`** (`+11` net rescued).
+- **WP07 `N=32` Confirmation (`e19952dc...`, `64` samples, now SPENT -> `176` total spent) — 100% PASSED:** jumped **`21.88% (14/64) -> 57.81% (37/64)` (`+35.94 pp`, `+25/-2`, `16/15/1` problems, `95% CI=[+0.1992, +0.5195]`, `p=0.000244`)**, usability **`+26/-2` (`13:1` ratio)**, `0` wrong-answer reasoning regressions, `0` format breaks.
+- **Clean Preservation (`v2_greedy_nothink`, `N=32`) — sole failure (`clean_preservation_usability_regression`):** PPL `1.0302×`, clean accuracy `65.62% -> 65.62%` (`+0.00 pp`, `+4/-4 <= 4`), clean usability **`29/32 -> 26/32` (`+1/-4`, failed cap `<= 2`)** — 4 greedy prompts (`clean-mit-0003/0005/0008/0017`) hit 2,048 tokens with real induced loops. Root cause without relaxing clean caps: `DIAG_COUNT=16` leaves only `7–8` clean traces to estimate 1024-dim `u_dir` while `TOP_K_COLUMNS=64` edits ~50 noisy tail columns at `alpha=4.0` (R6 vs R7 disagreed on `13/64` L19 and `23/64` L23 columns).
+- **Round 8 setup (cleaner edit, zero gate relaxation):** bump `DIAG_COUNT=32`, expose & cut `TOP_K_COLUMNS=32` in Colab, and sweep `ALPHAS=2.0,3.0,4.0` on a fresh disjoint `CONF_COUNT=32` holdout excluding all `176` spent items (`R1+R4+R4b+R5+R6+R7`).
+
 | Priority | Slice | Specific gap & owning code | Observable evidence to advance |
 | --- | --- | --- | --- |
 | **P0-1** | **Scale batch, token, and file envelopes (R01)** — *merged, CI & live L4 verified* | `BatchLimits` (widened to `max_model_len * 192` after live 32K JSON-escaped record >1 MiB), strict ASCII newline JSONL splitting (`e4cb760`), streaming JSONL, incremental SHA-256 diagnosis, `--envelope {strict,profile}`, and `--allow-gsm8k-projection-bridge` verified on live L4 32K runs. | Done. |
@@ -570,7 +580,7 @@ relaxing frozen acceptance thresholds without explicit user direction):
 | **P0-3** | **WP02a bounded MIT GSM8K pilot (R03)** — *locally reproduced (2026-12-06)* | Prospectively budgeted 16×2 strict-BF16 pilot (`run_sha256=0ddc2c67...`) completed (`base` on L4, `wp01_replay` on A100-40GB; `+40.6 pp` accuracy, `13` rescued / `0` regressed, cap hits `84.4% -> 6.25%`); `repair_acceptance_validated: false`. | Done (pilot gate met; full 1,319-item run remains optional/separately budgeted). |
 | **P1-1** | **WP02a full GSM8K reproduction** *(optional follow-up)* | Full 1,319-item (`2,638` samples/arm) comparison under frozen `source_reproduction` (~10.6 h candidate on A100-40GB or ~22 h base at `CHUNK_SIZE=16` on L4) if separately budgeted. | Complete paired GSM8K reproduction report with discrepancies vs. `source_reported` metrics and exact uncertainty. |
 | **P1-2** | **Unify legacy & recorded pipelines (R04)** — *live L4 verified* | `probe.py` (`use_cache=False`, `logits_to_keep=1` verified OOM-free on 32K traces), `localize.py`, `verify.py`, and `manifest.py` verified offline and end-to-end on live L4. | Done. |
-| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *R6 achieved `+32.81 pp` (`51.56%`, `p=0.000244`), 5th WP06 pass, & first `clean_preservation_passed: true` (`0.9779×` PPL); Round 7 ready* | R6 missed `outcome: confirmed` by `5` vs `3` stochastic `temp=0.6` confirmation cap hits (`+25/-5` usable, `0` format breaks, `0` wrong-answer regressions). | Run Round 7 (`ALPHAS=2.0,4.0,5.0`, `MAX_DEV_USABILITY_REGRESSIONS=1`, `MAX_CONF_USABILITY_REGRESSIONS=6` + net usability improvement guard, `p50c`-calibrated clean gate) on a fresh disjoint `CONF_COUNT=32` holdout excluding all `144` spent items (`R1+R4+R4b+R5+R6`) to reach `outcome: confirmed` and unlock WP08. |
+| **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *R7 achieved record `+35.94 pp` (`57.81%`, `p=0.000244`, `+26/-2` usable) & 6th WP06 pass; Round 8 ready* | R7 passed 100% of confirmation gates but tripped `clean_preservation_usability_regression` (`4 > 2`, PPL `1.0302×`) due to `DIAG_COUNT=16` / `TOP_K_COLUMNS=64` localization variance. | Run Round 8 (`DIAG_COUNT=32`, `TOP_K_COLUMNS=32`, `ALPHAS=2.0,3.0,4.0`, all Round-7 gates unchanged) on a fresh disjoint `CONF_COUNT=32` holdout excluding all `176` spent items (`R1+R4+R4b+R5+R6+R7`) to reach `outcome: confirmed` and unlock WP08. |
 | **P2** | **Legacy manifest invariants & maintenance (R07, R08)** — *merged & CI-verified* | Hardened `validate_edit_manifest` and `docs/PLAN_HISTORY.md` archive merged to `main`. | Done offline (green GitHub Actions `pytest`). |
 
 **Recent completed offline increments (retained):**
