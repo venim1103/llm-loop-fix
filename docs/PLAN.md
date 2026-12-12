@@ -16,8 +16,9 @@ Follow [section 4][live-queue] for the active queue, Round-5 + `p50c` calibratio
 synthesis, and the **Step-3 prospective calibrated clean-preservation policy + Round 6**
 next step. Closed hard budgets and historical constraints remain unchanged.
 
-**Current milestone (Round 6 ready): run Round 6 (`ALPHAS=2.0,4.0,6.0`,
-`pooled + all_pos_sum + loop_excess`, prospective `CLEAN_PROFILE=v2_greedy_nothink`,
+**Current milestone (Round 6 ready): run Round 6 (`ALPHAS=2.0,4.0,5.0` — keeping
+headroom inside `PatchBudget.max_alpha=6.0` for disjoint norm-matched random-column
+controls, `pooled + all_pos_sum + loop_excess`, prospective `CLEAN_PROFILE=v2_greedy_nothink`,
 `MAX_CONF_USABILITY_REGRESSIONS=3`, and `p50c`-calibrated clean-preservation caps
 `MAX_CLEAN_CORRECTNESS_REGRESSIONS=4`, `MAX_CLEAN_USABILITY_REGRESSIONS=2`,
 `MIN_CLEAN_NET_ACCURACY_GAIN=0.0`, `PPL <= 1.25×`, `0` tail degenerations; strict

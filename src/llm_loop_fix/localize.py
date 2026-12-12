@@ -1069,6 +1069,7 @@ def build_norm_matched_random_column_control(
     per_target_meta: list[tuple[list[float], list[int], float, float, float]] = []
     disjoint_feasible = True
     alpha_lo = 0.0
+    alpha_lo_matrix: Optional[str] = None
     alpha_hi = float(proposal.budget.max_alpha)
     expected_random_energy_sq_sum = 0.0
     for target in proposal.targets:
@@ -1093,7 +1094,10 @@ def build_norm_matched_random_column_control(
             if max_e <= 0.0:
                 disjoint_feasible = False
             else:
-                alpha_lo = max(alpha_lo, t_norm / math.sqrt(max_e))
+                req_alpha = t_norm / math.sqrt(max_e)
+                if req_alpha > alpha_lo:
+                    alpha_lo = req_alpha
+                    alpha_lo_matrix = target.parameter.name
                 if min_e > 0.0:
                     alpha_hi = min(alpha_hi, t_norm / math.sqrt(min_e))
 
@@ -1110,6 +1114,7 @@ def build_norm_matched_random_column_control(
         raw_candidates.append(min(margin_hi, max(margin_lo, float(proposal.alpha))))
         raw_candidates.append(0.5 * (margin_lo + margin_hi))
         raw_candidates.append(margin_hi)
+        raw_candidates.append(eff_hi)
         for cand_a in raw_candidates:
             if math.isfinite(cand_a) and 0.0 < cand_a <= float(proposal.budget.max_alpha):
                 if all(abs(cand_a - prev) > 1e-6 for prev in balanced_alphas):
@@ -1203,8 +1208,16 @@ def build_norm_matched_random_column_control(
         if best_attempt is not None
         else "no valid random column subset found"
     )
+    ceiling_note = ""
+    if alpha_lo > float(proposal.budget.max_alpha):
+        mat_label = f" on {alpha_lo_matrix}" if alpha_lo_matrix else ""
+        ceiling_note = (
+            f"; proposal_alpha={float(proposal.alpha):.4g}, "
+            f"min_disjoint_alpha={alpha_lo:.4f} > max_alpha={float(proposal.budget.max_alpha):.4g}{mat_label} "
+            f"(reduce max sweep alpha below max_alpha for disjoint norm-matched controls)"
+        )
     raise ValueError(
         f"Failed to calibrate random-column control within norm_rel_tol={norm_rel_tol} "
-        f"over {max_draws} draws ({detail})"
+        f"over {max_draws} draws ({detail}{ceiling_note})"
     )
 

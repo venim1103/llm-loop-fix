@@ -307,7 +307,9 @@ force-push. A blocked push does not invalidate local work or authorize expansion
   `--max-clean-usability-regressions 2`, `--min-clean-net-accuracy-gain 0.0`,
   `--max-confirmation-usability-regressions 3`, `PPL <= 1.25×`, `0` tail
   degenerations; keeping strict `0/32` as the code default) and Round 6 Colab
-  defaults (`ALPHAS=2.0,4.0,6.0`) are wired and tested. Next: run **Round 6** on
+  defaults (`ALPHAS=2.0,4.0,5.0`, preserving `PatchBudget.max_alpha=6.0` headroom
+  for disjoint norm-matched random-column controls) are wired and tested. Next:
+  run **Round 6** on
   a fresh disjoint `CONF_COUNT=32` holdout excluding **ALL FOUR spent confirmation
   manifests** (`d76e29fc...` R1 + `c0b3c243...` R4 + `e2e83311...` R4b +
   `ca6de3ab...` R5 = **`112` items**) via `EXCLUDE_RUN_MANIFESTS`.

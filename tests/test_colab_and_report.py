@@ -703,7 +703,7 @@ def test_colab_notebook_nbformat_ast_hygiene_and_cli_flag_parity():
     assert 'CONTRASTIVE_MODE = "pooled"' in all_source
     assert "ONSET_WINDOW" in all_source
     assert "EXCLUDE_CAP_HIT_CLEAN = False" in all_source
-    assert 'ALPHAS = "2.0,4.0,6.0"' in all_source
+    assert 'ALPHAS = "2.0,4.0,5.0"' in all_source
     assert 'CONTROLS_SCOPE = "selected_only"' in all_source
     assert 'CLEAN_PROFILE = "v2_greedy_nothink"' in all_source
     assert "MAX_CONF_USABILITY_REGRESSIONS = 3" in all_source
