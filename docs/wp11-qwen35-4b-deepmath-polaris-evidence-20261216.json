@@ -160,9 +160,56 @@
     ],
     "interpretation": "Restoring L31.self_attn.o_proj at gentle alpha=1.0 outperformed mlp_only on every metric: clean PPL improved to 0.9752x, usable answers jumped 19->24 (+15.62 pp, 0 usability regressions), cap hits fell 13->8 (-38%), literal loops fell 11->6 (-45%), and 6/8 top L31.self_attn.o_proj columns matched DeepMath R1. However, on the hardest 0/8 Polaris Olympiad tier, most newly-unblocked answers remained mathematically wrong while 2 stochastic flips kept net accuracy flat (+2/-2 = +0.00 pp), yielding principled development_no_patch."
   },
+  "qwen35_4b_polaris18_r1": {
+    "recorded_date": "2026-12-20",
+    "drive_dir": "llm-loop-fix/qwen35_4b_polaris18_r1",
+    "dataset": "POLARIS-Project/Polaris-Dataset-53K",
+    "license_id": "Apache-2.0",
+    "difficulty_tier": "1/8",
+    "overall_outcome": "development_no_patch",
+    "repair_acceptance_validated": false,
+    "summary_sha256": "6bb1e1adbebe8e9387d36bed86eaf1783abf1ac8270329419085f27cd21f1778",
+    "selection_artifact_sha256": "374e99ba12da5d1a15a4ed12e5dba33fdd4ec0355390d7cefb61c07948f0e6ab",
+    "selection_reason": "no_candidate_passed_development_gates",
+    "total_gpu_wall_seconds": 5438.4,
+    "peak_vram_mib": 36820.75,
+    "pruned_trial_arms": 9,
+    "pruned_trial_gib": 78.12,
+    "confirmation_split": "untouched",
+    "config": {
+      "target_family": "all",
+      "top_k_matrices": 2,
+      "top_k_columns": 64,
+      "column_score": "loop_excess",
+      "matrix_score": "all_pos_sum",
+      "alphas": [0.75, 1.0, 1.25],
+      "controls_scope": "selected_only",
+      "enforce_eager": false,
+      "max_dev_correctness_regression_rate": 0.05
+    },
+    "diag_base": {
+      "accuracy": 0.4219, "correct": 27, "total": 64, "usable": 41,
+      "cap_hits": 24, "repetition_detected": 15,
+      "elapsed_seconds": 1946, "tokens_per_second": 818
+    },
+    "localization_top5": [
+      {"rank": 1, "module": "model.layers.31.mlp.down_proj", "combined_score": 5.02637, "top8_columns": [42, 98, 27, 429, 1830, 13, 713, 4]},
+      {"rank": 2, "module": "model.layers.31.self_attn.o_proj", "combined_score": 3.35248, "top8_columns": [1688, 644, 2305, 1653, 2485, 2083, 2518, 2419]},
+      {"rank": 3, "module": "model.layers.30.mlp.down_proj", "combined_score": 1.89092, "top8_columns": [360, 193, 112, 1766, 8, 6, 2585, 162]},
+      {"rank": 4, "module": "model.layers.30.linear_attn.out_proj", "combined_score": 1.8539, "top8_columns": [1567, 1663, 2005, 4057, 3640, 615, 1935, 70]},
+      {"rank": 5, "module": "model.layers.29.mlp.down_proj", "combined_score": 1.79762, "top8_columns": [121, 11, 25, 3, 198, 23, 7, 49]}
+    ],
+    "dev_arms": [
+      {"candidate_id": "base", "accuracy": 0.28125, "correct": 9, "total": 32, "usable": 18, "cap_hits": 14, "loops": 9, "ppl_ratio": 1.0, "elapsed_seconds": 851, "tokens_per_second": 868},
+      {"candidate_id": "targeted_a0p75", "alpha": 0.75, "accuracy": 0.25, "correct": 8, "rescued": 0, "regressed": 1, "usable": 18, "usable_regressions": 1, "cap_hits": 14, "loops": 11, "ppl_ratio": 1.0001, "stored_delta_frobenius_norm": 0.4237, "eligible": false},
+      {"candidate_id": "targeted_a1", "alpha": 1.0, "accuracy": 0.28125, "correct": 9, "rescued": 1, "regressed": 1, "usable": 17, "usable_regressions": 3, "cap_hits": 15, "loops": 10, "ppl_ratio": 0.9993, "stored_delta_frobenius_norm": 0.5647, "eligible": false},
+      {"candidate_id": "targeted_a1p25", "alpha": 1.25, "accuracy": 0.25, "correct": 8, "rescued": 1, "regressed": 2, "usable": 16, "usable_regressions": 3, "cap_hits": 16, "loops": 13, "ppl_ratio": 1.0024, "stored_delta_frobenius_norm": 0.7060, "eligible": false}
+    ],
+    "interpretation": "Reproduced identical #1 L31.mlp ({42, 98, 27, 1830, 13}) and #2 L31.self_attn.o_proj ({1688, 644, 2305, 1653, 2083, 2518}) writers across a third independent split, but gentle rank-1 suppression at alpha=0.75..1.25 produced flat accuracy (-1/0/-1) and no loop reduction on Polaris 1/8 (dev base 28.12%, 14 caps, 9 loops). Together with the three prior 4B runs and eight 9B runs, this establishes a clear empirical boundary for rank-1 top_k_matrices=2 editing on 32-layer same-layer L31 hybrid circuits."
+  },
   "limits": [
-    "All three 4B runs ended at development_no_patch; confirmation holdouts remain unspent and no WP09 patch was exported.",
+    "All four 4B runs ended at development_no_patch; confirmation holdouts remain unspent and no WP09 patch was exported.",
     "Dev splits are N=16 problems x 2 samples; per-arm deltas of 1-3 samples are within noise.",
-    "Norm-matched controls were calibrated and materialized in R2 (9f60e8c), but not evaluated because controls_scope=selected_only and no candidate passed dev selection."
+    "Norm-matched controls were calibrated and materialized in R2 and Polaris 1/8 (9f60e8c), but not evaluated because controls_scope=selected_only and no candidate passed dev selection."
   ]
 }
