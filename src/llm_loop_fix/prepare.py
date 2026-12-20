@@ -455,7 +455,9 @@ def prepare_gsm8k_pilot(
         )
     )
     out = Path(output_dir)
-    artifact = _render_and_write_run_bundle(identity, out, renderer, require_thinking_open=True)
+    artifact = _render_and_write_run_bundle(
+        identity, out, renderer, require_thinking_open=not allow_unpinned_chat_template
+    )
     if backend == "llama_server":
         gen_base_cmd = (
             f"llm-loop-fix generate-gguf-records --run-manifest {artifact.run_path} "
@@ -705,7 +707,9 @@ def prepare_gsm8k_train_splits(
     artifacts: dict[str, PreparedRunArtifact] = {}
     for role in ("diagnostic", "development", "confirmation"):
         identity = EvaluationRunIdentity(DatasetManifest(role_items[role]), profile, git_commit)
-        artifacts[role] = _render_and_write_run_bundle(identity, out / role, renderer, require_thinking_open=True)
+        artifacts[role] = _render_and_write_run_bundle(
+            identity, out / role, renderer, require_thinking_open=not allow_unpinned_chat_template
+        )
 
     receipt = PreparedTrainSplitsReceipt(
         mode="train-splits",
@@ -944,7 +948,9 @@ def prepare_deepmath_train_splits(
     artifacts: dict[str, PreparedRunArtifact] = {}
     for role in ("diagnostic", "development", "confirmation"):
         identity = EvaluationRunIdentity(DatasetManifest(role_items[role]), profile, git_commit)
-        artifacts[role] = _render_and_write_run_bundle(identity, out / role, renderer, require_thinking_open=True)
+        artifacts[role] = _render_and_write_run_bundle(
+            identity, out / role, renderer, require_thinking_open=not allow_unpinned_chat_template
+        )
 
     receipt = PreparedTrainSplitsReceipt(
         mode="train-splits",
@@ -1182,7 +1188,9 @@ def prepare_polaris_train_splits(
     artifacts: dict[str, PreparedRunArtifact] = {}
     for role in ("diagnostic", "development", "confirmation"):
         identity = EvaluationRunIdentity(DatasetManifest(role_items[role]), profile, git_commit)
-        artifacts[role] = _render_and_write_run_bundle(identity, out / role, renderer, require_thinking_open=True)
+        artifacts[role] = _render_and_write_run_bundle(
+            identity, out / role, renderer, require_thinking_open=not allow_unpinned_chat_template
+        )
 
     receipt = PreparedTrainSplitsReceipt(
         mode="train-splits",
@@ -1457,7 +1465,10 @@ def prepare_bigcodebench_train_splits(
     for role in ("diagnostic", "development", "confirmation"):
         identity = EvaluationRunIdentity(DatasetManifest(role_items[role]), profile, git_commit)
         artifacts[role] = _render_and_write_run_bundle(
-            identity, out / role, renderer, require_thinking_open=thinking
+            identity,
+            out / role,
+            renderer,
+            require_thinking_open=thinking and not allow_unpinned_chat_template,
         )
 
     receipt = PreparedTrainSplitsReceipt(
@@ -1761,7 +1772,12 @@ def prepare_clean_corpus(
         )
     )
     out = Path(output_dir)
-    artifact = _render_and_write_run_bundle(identity, out, renderer, require_thinking_open=clean_thinking)
+    artifact = _render_and_write_run_bundle(
+        identity,
+        out,
+        renderer,
+        require_thinking_open=clean_thinking and not allow_unpinned_chat_template,
+    )
     receipt = CleanCorpusReceipt(
         mode="builtin-mit" if use_builtin_mit_corpus else "custom-jsonl",
         source=resolved_source,

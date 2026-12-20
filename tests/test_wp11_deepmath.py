@@ -519,3 +519,41 @@ def test_polaris_export_splits_budget_runner_and_cli(
     payload = json.loads(capsys.readouterr().out)
     assert payload["record_type"] == "apache_polaris_export_receipt"
     assert payload["row_count"] == 50
+
+
+def test_prepare_deepmath_allows_generation_opened_think_for_unpinned_models(tmp_path: Path):
+    raw_src = _write_synthetic_deepmath_jsonl(tmp_path / "raw_dm.jsonl", count=40)
+    exported = tmp_path / "dm_train.jsonl"
+    export_mit_deepmath_jsonl(exported, local_source=raw_src, min_difficulty=5.0, max_difficulty=9.5)
+
+    def _qwen3_renderer(prompt: str) -> tuple[tuple[int, ...], bool]:
+        # Qwen3 chat templates end at `<|im_start|>assistant\n` and emit `<think>` during generation
+        return (10, 20, 30, len(prompt) % 100 + 1), False
+
+    # Pinned source_reproduction / default template still requires prompt-opened <think>
+    with pytest.raises(ValueError, match="did not leave <think> open"):
+        prepare_deepmath_train_splits(
+            exported,
+            tmp_path / "splits_pinned",
+            diagnostic_count=4,
+            development_count=4,
+            confirmation_count=4,
+            render_prompt_fn=_qwen3_renderer,
+            allow_unpinned_chat_template=False,
+        )
+
+    # Unpinned non-Qwen3.5 models (e.g. Qwen/Qwen3-1.7B) record thinking_open_from_prompt=False cleanly
+    rec = prepare_deepmath_train_splits(
+        exported,
+        tmp_path / "splits_unpinned",
+        diagnostic_count=4,
+        development_count=4,
+        confirmation_count=4,
+        model_repo="Qwen/Qwen3-1.7B",
+        model_revision="a" * 40,
+        render_prompt_fn=_qwen3_renderer,
+        allow_unpinned_chat_template=True,
+    )
+    assert rec.disjoint_verified is True
+    diag_prompts = json.loads((tmp_path / "splits_unpinned" / "diagnostic" / "prompts.json").read_text(encoding="utf-8"))
+    assert all(entry[1] is False for entry in diag_prompts.values())
