@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "record_type": "wp12_qwen3_1p7b_deepmath_live_a100_evidence",
+  "recorded_date": "2026-12-20",
+  "claim_label": "locally_reproduced",
+  "contains_benchmark_text": false,
+  "contains_weights": false,
+  "model": {
+    "repo": "Qwen/Qwen3-1.7B",
+    "resolved_revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+    "architecture": "dense_pure_attention_28L",
+    "license_id": "Apache-2.0",
+    "mtp_tensor_count": 0
+  },
+  "hardware_and_runtime": {
+    "gpu": "NVIDIA A100-SXM4-40GB",
+    "cuda_capability": [8, 0],
+    "runtime_label": "native:strict-bf16:vllm:0.35.0",
+    "vllm_quantization": "",
+    "vllm_kv_cache_dtype": "auto",
+    "enforce_eager": false,
+    "early_stop_loop": true,
+    "clean_profile": "v2_greedy_nothink",
+    "generation_opened_think_commit": "dd6bd6f"
+  },
+  "qwen3_1p7b_deepmath_r1": {
+    "drive_dir": "llm-loop-fix/qwen3_1p7b_deepmath_r1",
+    "dataset": "zwhe99/DeepMath-103K",
+    "license_id": "MIT",
+    "difficulty_band": [5.0, 7.0],
+    "overall_outcome": "confirmation_no_patch",
+    "repair_acceptance_validated": false,
+    "summary_sha256": "77a0bba202ec5fc2412be597bbd0ed0c8bbb885bb427ff8987a7311d368f4f8e",
+    "selection_artifact_sha256": "c7b990f03e0894c7eeae7f8f745169d329f197ecadbb769a0b7e8e1f4bb05793",
+    "confirmation_report_sha256": "4cbe9258160bd8912961b8f85d746fc7e50b4537667e6fed578c6a38a91c8d72",
+    "total_gpu_wall_seconds": 3747.5,
+    "peak_vram_mib": 36382.75,
+    "pruned_trial_arms": 9,
+    "pruned_trial_gib": 34.06,
+    "config": {
+      "target_family": "all",
+      "top_k_matrices": 2,
+      "top_k_columns": 64,
+      "column_score": "loop_excess",
+      "matrix_score": "all_pos_sum",
+      "alphas": [1.5, 2.0, 3.0],
+      "controls_scope": "selected_only",
+      "max_dev_regression_rate": 0.05
+    },
+    "diag_base": {
+      "accuracy": 0.828125, "correct": 53, "total": 64, "usable": 62,
+      "cap_hits": 2, "repetition_detected": 14,
+      "elapsed_seconds": 622, "tokens_per_second": 998
+    },
+    "localization_top5": [
+      {"rank": 1, "module": "model.layers.27.mlp.down_proj", "shape": [2048, 6144], "combined_score": 187.48848, "top8_columns": [1340, 4397, 1778, 5997, 1534, 3443, 3227, 4653]},
+      {"rank": 2, "module": "model.layers.27.self_attn.o_proj", "shape": [2048, 2048], "combined_score": 66.64943, "top8_columns": [1906, 538, 1799, 1654, 616, 536, 607, 566]},
+      {"rank": 3, "module": "model.layers.23.mlp.down_proj", "shape": [2048, 6144], "combined_score": 57.25217, "top8_columns": [180, 1461, 584, 182, 5736, 4371, 2205, 1624]},
+      {"rank": 4, "module": "model.layers.25.mlp.down_proj", "shape": [2048, 6144], "combined_score": 49.12127, "top8_columns": [2910, 4255, 395, 3770, 4770, 5503, 3953, 3244]},
+      {"rank": 5, "module": "model.layers.22.mlp.down_proj", "shape": [2048, 6144], "combined_score": 47.8256, "top8_columns": [1028, 1956, 177, 2368, 3855, 4694, 4320, 4795]}
+    ],
+    "dev_run_sha256": "6b558570ab81c3fd4d9f80e14cd88c40779b90a7ecd01f311ebf26824a163ff9",
+    "causal_controls_verdict": "targeted_outperforms_controls",
+    "dev_arms": [
+      {"candidate_id": "base", "accuracy": 0.75, "correct": 24, "total": 32, "usable": 30, "cap_hits": 2, "loops": 5, "ppl_ratio": 1.0},
+      {"candidate_id": "targeted_a1p5", "alpha": 1.5, "accuracy": 0.8125, "correct": 26, "usable": 32, "cap_hits": 0, "loops": 6, "ppl_ratio": 1.0451, "stored_delta_frobenius_norm": 2.7624},
+      {"candidate_id": "targeted_a2", "alpha": 2.0, "accuracy": 0.78125, "correct": 25, "usable": 32, "cap_hits": 0, "loops": 6, "ppl_ratio": 1.0654, "stored_delta_frobenius_norm": 3.6833},
+      {"candidate_id": "targeted_a3", "alpha": 3.0, "accuracy": 0.875, "correct": 28, "usable": 31, "cap_hits": 1, "loops": 6, "ppl_ratio": 1.1026, "stored_delta_frobenius_norm": 5.5248, "selected": true},
+      {"candidate_id": "ctrl_dir_a3", "arm": "random_direction_control", "alpha": 3.0, "accuracy": 0.78125, "correct": 25, "usable": 31, "cap_hits": 1, "loops": 5, "ppl_ratio": 1.0011, "stored_delta_frobenius_norm": 5.5246},
+      {"candidate_id": "ctrl_col_a3", "arm": "random_column_control", "alpha": 3.0, "accuracy": 0.75, "correct": 24, "usable": 31, "cap_hits": 1, "loops": 9, "ppl_ratio": 0.7686, "stored_delta_frobenius_norm": 5.5248}
+    ],
+    "confirmation_strict_bf16": {
+      "run_sha256": "0fa7f07e1efa45efe1ccc76cd0a55f6fd706d9f89980d5a3743a77cb0e140030",
+      "status": "SPENT",
+      "overlap_disjoint": true,
+      "problems": 32,
+      "paired_samples": 64,
+      "baseline_accuracy": 0.78125, "baseline_correct": 50, "baseline_usable": 64, "baseline_cap_hits": 0, "baseline_loops": 5,
+      "candidate_accuracy": 0.734375, "candidate_correct": 47, "candidate_usable": 61, "candidate_cap_hits": 3, "candidate_loops": 15,
+      "mean_delta": -0.046875,
+      "rescued": 5, "regressed": 8,
+      "usable_rescues": 0, "usable_regressions": 3,
+      "ci_95": [-0.1529, 0.0591],
+      "permutation_p_value": 0.88186,
+      "outcome": "no_patch",
+      "failure_reasons": [
+        "confirmation_net_usability_not_improved",
+        "confirmation_ci_lower_not_positive",
+        "confirmation_permutation_p_exceeded",
+        "clean_preservation_net_accuracy_regression"
+      ]
+    },
+    "clean_preservation_strict_bf16": {
+      "run_sha256": "dbf6b678e308a2ef9ce8e305c650956b426f09c9a8d88680fd24b4847d1afc6b",
+      "passed": false,
+      "base_accuracy": 0.96875, "base_correct": 31, "base_usable": 32,
+      "candidate_accuracy": 0.90625, "candidate_correct": 29, "candidate_usable": 32,
+      "rescued": 0, "regressed": 2, "usable_regressions": 0,
+      "ppl_ratio": 1.102586
+    },
+    "interpretation": "First live end-to-end run on a pure-attention non-Qwen3.5 architecture (Qwen/Qwen3-1.7B, 28L, pure strict BF16). Verified dd6bd6f generation-opened <think> handling and 9f60e8c same-layer sphere Gauss-Newton controls (5.5248 vs 5.5246), and passed WP06 norm-matched causal-control specificity on dev (+12.50 pp vs +3.12 pp ctrl_dir / +0.00 pp ctrl_col). However, DeepMath 5.0..7.0 was near ceiling for Qwen3-1.7B (82.8% diag / 78.1% conf, 0/64 confirmation cap hits), and the high-norm alpha=3.0 edit (||dW||_F=5.52, PPL 1.103x) regressed confirmation (-4.69 pp, p=0.882, caps 0->3, loops 5->15) and clean accuracy (31/32 -> 29/32) -> principled confirmation_no_patch validating the WP07 held-out safety gate."
+  }
+}
