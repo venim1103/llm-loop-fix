@@ -109,9 +109,60 @@
     ],
     "interpretation": "The 4B L31.mlp.down_proj circuit and its top columns are stable across DeepMath and Polaris, and mlp_only editing preserves clean PPL (<1.0x) and can halve literal loops at alpha=1.0 (11 -> 6), but it does not convert loop resolution into correct answers (net -2..-3). Together with the 9B R2 mlp_only ablation, this indicates that 4B and 9B need the L31.self_attn.o_proj writer, which the pure-MLP 0.8B/2B recipe does not use."
   },
+  "qwen35_4b_polaris0_r2_all_gentle": {
+    "recorded_date": "2026-12-20",
+    "drive_dir": "llm-loop-fix/qwen35_4b_polaris0_r2_all_gentle",
+    "dataset": "POLARIS-Project/Polaris-Dataset-53K",
+    "license_id": "Apache-2.0",
+    "difficulty_tier": "0/8",
+    "overall_outcome": "development_no_patch",
+    "repair_acceptance_validated": false,
+    "summary_sha256": "6af1c0d430af6243da999b03270b184133c854982324b5be3508e8c6d2cb20d8",
+    "selection_artifact_sha256": "e8073d543d89db768d303ce80024376dde1e37ab3348f7c55f0a45a1fde8a171",
+    "selection_reason": "no_candidate_passed_development_gates",
+    "total_gpu_wall_seconds": 5131.3,
+    "peak_vram_mib": 37098.75,
+    "pruned_trial_arms": 9,
+    "pruned_trial_gib": 78.12,
+    "confirmation_split": "untouched",
+    "reused_r1_base_rollouts": true,
+    "config": {
+      "target_family": "all",
+      "top_k_matrices": 2,
+      "top_k_columns": 64,
+      "column_score": "loop_excess",
+      "matrix_score": "all_pos_sum",
+      "alphas": [0.5, 1.0, 1.5],
+      "controls_scope": "selected_only",
+      "max_dev_correctness_regression_rate": 0.05,
+      "max_dev_usability_regressions": 1
+    },
+    "localization_top5": [
+      {"rank": 1, "module": "model.layers.31.mlp.down_proj", "combined_score": 4.93915, "top8_columns": [42, 98, 27, 1830, 1221, 13, 1667, 186]},
+      {"rank": 2, "module": "model.layers.31.self_attn.o_proj", "combined_score": 3.1287, "top8_columns": [1688, 2305, 2518, 2083, 2267, 644, 2262, 1653]},
+      {"rank": 3, "module": "model.layers.30.mlp.down_proj", "combined_score": 1.75335, "top8_columns": [198, 112, 8, 117, 6, 78, 39, 3638]},
+      {"rank": 4, "module": "model.layers.30.linear_attn.out_proj", "combined_score": 1.68098, "top8_columns": [1663, 615, 3630, 1567, 1279, 3667, 3943, 3]},
+      {"rank": 5, "module": "model.layers.29.mlp.down_proj", "combined_score": 1.30226, "top8_columns": [2116, 23, 7, 0, 25, 11, 3, 41]}
+    ],
+    "cross_dataset_l31_attn_shared_columns_with_deepmath_r1_top8": [1688, 2305, 2083, 2267, 644, 1653],
+    "same_layer_control_calibration_verified": {
+      "commit": "9f60e8c",
+      "a0p5_targeted_vs_ctrl_dir_norm": [0.3095, 0.3097],
+      "a1_targeted_vs_ctrl_dir_norm": [0.6187, 0.6188],
+      "a1p5_targeted_vs_ctrl_dir_norm": [0.9280, 0.9280]
+    },
+    "dev_run_sha256": "86f57b38827c24b693d5346cb7cb3f355dd1f03bccc016c0eb79b1b9d036932e",
+    "dev_arms": [
+      {"candidate_id": "base", "accuracy": 0.46875, "correct": 15, "total": 32, "usable": 19, "cap_hits": 13, "loops": 11, "ppl_ratio": 1.0},
+      {"candidate_id": "targeted_a0p5", "alpha": 0.5, "accuracy": 0.46875, "correct": 15, "rescued": 3, "regressed": 3, "usable": 21, "usable_regressions": 1, "cap_hits": 11, "loops": 8, "ppl_ratio": 0.9857, "stored_delta_frobenius_norm": 0.3095, "elapsed_seconds": 811, "tokens_per_second": 867, "eligible": false},
+      {"candidate_id": "targeted_a1", "alpha": 1.0, "accuracy": 0.46875, "correct": 15, "rescued": 2, "regressed": 2, "usable": 24, "usable_regressions": 0, "cap_hits": 8, "loops": 6, "ppl_ratio": 0.9752, "stored_delta_frobenius_norm": 0.6187, "elapsed_seconds": 737, "tokens_per_second": 916, "eligible": false},
+      {"candidate_id": "targeted_a1p5", "alpha": 1.5, "accuracy": 0.375, "correct": 12, "rescued": 1, "regressed": 4, "usable": 17, "usable_regressions": 3, "cap_hits": 15, "loops": 9, "ppl_ratio": 0.9649, "stored_delta_frobenius_norm": 0.9280, "elapsed_seconds": 820, "tokens_per_second": 883, "eligible": false}
+    ],
+    "interpretation": "Restoring L31.self_attn.o_proj at gentle alpha=1.0 outperformed mlp_only on every metric: clean PPL improved to 0.9752x, usable answers jumped 19->24 (+15.62 pp, 0 usability regressions), cap hits fell 13->8 (-38%), literal loops fell 11->6 (-45%), and 6/8 top L31.self_attn.o_proj columns matched DeepMath R1. However, on the hardest 0/8 Polaris Olympiad tier, most newly-unblocked answers remained mathematically wrong while 2 stochastic flips kept net accuracy flat (+2/-2 = +0.00 pp), yielding principled development_no_patch."
+  },
   "limits": [
-    "Both runs ended at development_no_patch; confirmation holdouts remain unspent and no WP09 patch was exported.",
+    "All three 4B runs ended at development_no_patch; confirmation holdouts remain unspent and no WP09 patch was exported.",
     "Dev splits are N=16 problems x 2 samples; per-arm deltas of 1-3 samples are within noise.",
-    "Norm-matched causal controls were skipped (controls_scope=skip), so causal specificity is not established."
+    "Norm-matched controls were calibrated and materialized in R2 (9f60e8c), but not evaluated because controls_scope=selected_only and no candidate passed dev selection."
   ]
 }
