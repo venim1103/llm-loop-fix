@@ -4,7 +4,7 @@ import re
 import hashlib
 import json
 from dataclasses import asdict, dataclass, replace
-from typing import List, Optional, Sequence, Set
+from typing import Any, List, Optional, Sequence, Set
 
 from .records import BatchLimits, DatasetManifest, EvaluationProfile, EvaluationRunIdentity, GenerationHealth, GenerationRecord, RepetitionObservation, RepetitionSpan, SampleKey, TokenTailObservation, _observe_thinking, _token_ids_sha256, pair_generation_records, record_to_json
 
@@ -427,4 +427,430 @@ def detect_loop_onset(
         loop_ratio=0.0,
         failure_mode="clean",
         hit_token_cap=False,
+    )
+
+
+# ---------------------------------------------------------------------------
+# WP14: 3-mode multi-turn coding-agent loop detector
+# ---------------------------------------------------------------------------
+
+AGENT_LOOP_SCHEMA = "llm-loop-fix/agent-loop-observation/1"
+
+_PYTHON_ONELINER_RE = re.compile(
+    r"(?:^|[;&|]\s*|\s)(?:python3?|py)\s+(?:-[a-zA-Z]*c\b|-\s*<<)",
+    re.IGNORECASE,
+)
+_PYTEST_VERIFY_RE = re.compile(
+    r"(?:^|[;&|]\s*)(?:python3?\s+-m\s+)?(?:pytest|unittest)\b",
+    re.IGNORECASE,
+)
+_ERROR_LINE_RE = re.compile(
+    r"(Traceback \(most recent call last\)|"
+    r"\b(?:SyntaxError|IndentationError|TabError|NameError|TypeError|ValueError|"
+    r"AttributeError|KeyError|IndexError|FileNotFoundError|ModuleNotFoundError|"
+    r"ImportError|AssertionError|ZeroDivisionError|RuntimeError|OSError)\b|"
+    r"command not found|No such file or directory|Permission denied|syntax error near)",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class AgentLoopConfig:
+    """Thresholds for 3-mode multi-turn coding-agent loop detection."""
+
+    min_paragraph_chars: int = 100
+    long_verbatim_paragraph_chars: int = 200
+    paragraph_similarity_threshold: float = 0.85
+    verbatim_paragraph_similarity_threshold: float = 0.95
+    min_paragraph_repeats: int = 3
+    min_long_period_words: int = 18
+    max_long_period_words: int = 256
+    verbatim_long_period_words: int = 48
+    tool_window: int = 8
+    min_identical_tool_calls: int = 3
+    tool_similarity_threshold: float = 0.90
+    min_failing_bash_retries: int = 3
+    bash_similarity_threshold: float = 0.72
+
+    def __post_init__(self) -> None:
+        if self.min_paragraph_chars < 20 or self.long_verbatim_paragraph_chars < self.min_paragraph_chars:
+            raise ValueError("Invalid paragraph character thresholds")
+        if not (0.0 < self.paragraph_similarity_threshold <= 1.0):
+            raise ValueError("paragraph_similarity_threshold must be in (0, 1]")
+        if not (0.0 < self.verbatim_paragraph_similarity_threshold <= 1.0):
+            raise ValueError("verbatim_paragraph_similarity_threshold must be in (0, 1]")
+        if self.min_paragraph_repeats < 2:
+            raise ValueError("min_paragraph_repeats must be >= 2")
+        if self.min_long_period_words < 4 or self.max_long_period_words < self.min_long_period_words:
+            raise ValueError("Invalid long-period word bounds")
+        if self.tool_window < 2 or self.min_identical_tool_calls < 2 or self.min_failing_bash_retries < 2:
+            raise ValueError("Invalid multi-turn tool loop thresholds")
+
+
+@dataclass(frozen=True)
+class TurnToolCall:
+    """Single tool invocation emitted by the assistant during an agent turn."""
+
+    tool_name: str
+    arguments: dict[str, Any]
+    call_id: str = ""
+
+
+@dataclass(frozen=True)
+class TurnToolResult:
+    """Execution result corresponding to a TurnToolCall."""
+
+    tool_name: str
+    call_id: str = ""
+    exit_code: int = 0
+    ok: bool = True
+    output: str = ""
+    workspace_fingerprint_before: str = ""
+    workspace_fingerprint_after: str = ""
+
+
+@dataclass(frozen=True)
+class AgentTurnRecord:
+    """Normalized turn snapshot inspected by the 3-mode agent loop detector."""
+
+    turn_index: int
+    assistant_content: str = ""
+    reasoning_content: str = ""
+    tool_calls: tuple[TurnToolCall, ...] = ()
+    tool_results: tuple[TurnToolResult, ...] = ()
+
+
+@dataclass(frozen=True)
+class AgentLoopObservation:
+    """Structured multi-mode loop observation for a multi-turn coding episode."""
+
+    is_looping: bool
+    primary_mode: str = "clean"
+    detected_modes: tuple[str, ...] = ()
+    onset_turn_index: Optional[int] = None
+    evidence: tuple[str, ...] = ()
+    paragraph_repeat_count: int = 0
+    identical_tool_call_count: int = 0
+    failing_bash_retry_count: int = 0
+    is_python_oneliner_loop: bool = False
+    schema_version: str = AGENT_LOOP_SCHEMA
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _normalize_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text.strip().lower())
+
+
+def _word_tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9_]+|[^\s\w]", text.lower())
+
+
+def _shingles(tokens: Sequence[str], n: int = 3) -> set[tuple[str, ...]]:
+    if not tokens:
+        return set()
+    if len(tokens) < n:
+        return {tuple(tokens)}
+    return {tuple(tokens[i : i + n]) for i in range(len(tokens) - n + 1)}
+
+
+def _jaccard(a: set[Any], b: set[Any]) -> float:
+    if not a and not b:
+        return 1.0
+    if not a or not b:
+        return 0.0
+    union = len(a | b)
+    return len(a & b) / union if union else 0.0
+
+
+def _normalize_bash_command(command: str) -> str:
+    text = command.strip()
+    # Collapse whitespace and normalize quote styles so minor quoting retries still match
+    text = text.replace('"', "'")
+    text = re.sub(r"\s+", " ", text)
+    return text.lower()
+
+
+def _is_python_oneliner_command(command: str) -> bool:
+    return bool(_PYTHON_ONELINER_RE.search(command))
+
+
+def _is_verification_command(command: str) -> bool:
+    return bool(_PYTEST_VERIFY_RE.search(command))
+
+
+def _extract_error_signature(output: str, exit_code: int) -> str:
+    if not output.strip():
+        return f"exit:{exit_code}:empty"
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    matched = [line for line in lines if _ERROR_LINE_RE.search(line)]
+    focus = matched[-1] if matched else lines[-1]
+    focus = re.sub(r"line \d+", "line N", focus)
+    focus = re.sub(r"0x[0-9a-fA-F]+", "0xADDR", focus)
+    focus = _normalize_ws(focus)[:140]
+    return f"exit:{exit_code}:{focus}"
+
+
+def _bash_result_failed(command: str, result: Optional[TurnToolResult]) -> bool:
+    if result is None:
+        return False
+    if result.exit_code != 0 or not result.ok:
+        return True
+    if _ERROR_LINE_RE.search(result.output or ""):
+        return True
+    # A python -c one-liner that prints nothing and changes no workspace file is a no-op failure
+    if (
+        _is_python_oneliner_command(command)
+        and result.workspace_fingerprint_before
+        and result.workspace_fingerprint_before == result.workspace_fingerprint_after
+        and not (result.output or "").strip()
+    ):
+        return True
+    return False
+
+
+def detect_intra_turn_paragraph_loop(
+    text: str,
+    config: AgentLoopConfig = AgentLoopConfig(),
+) -> tuple[bool, str, int, str]:
+    """Detect paragraph-scale or long-span repetition (>48 tokens) inside one turn.
+
+    Returns ``(is_looping, mode, repeat_count, evidence)``.
+    """
+    if not text or len(text) < config.min_paragraph_chars * 2:
+        return False, "clean", 0, ""
+
+    # 1. Paragraph-level check (blank-line delimited blocks)
+    raw_paragraphs = [p.strip() for p in re.split(r"\n\s*\n+", text) if p.strip()]
+    norm_paragraphs: list[tuple[str, set[tuple[str, ...]]]] = []
+    for para in raw_paragraphs:
+        norm = _normalize_ws(para)
+        if len(norm) >= config.min_paragraph_chars:
+            norm_paragraphs.append((norm, _shingles(_word_tokens(norm), 3)))
+
+    if len(norm_paragraphs) >= 2:
+        # 1a. Consecutive near-identical or verbatim-long paragraphs
+        run = 1
+        max_run = 1
+        for idx in range(1, len(norm_paragraphs)):
+            prev_text, prev_shingles = norm_paragraphs[idx - 1]
+            cur_text, cur_shingles = norm_paragraphs[idx]
+            sim = _jaccard(prev_shingles, cur_shingles)
+            if sim >= config.paragraph_similarity_threshold:
+                run += 1
+                if run > max_run:
+                    max_run = run
+                if (
+                    sim >= config.verbatim_paragraph_similarity_threshold
+                    and min(len(prev_text), len(cur_text)) >= config.long_verbatim_paragraph_chars
+                ):
+                    return (
+                        True,
+                        "paragraph_repeat",
+                        run,
+                        f"consecutive verbatim paragraph repeat (chars={len(cur_text)}, sim={sim:.2f})",
+                    )
+                if run >= config.min_paragraph_repeats:
+                    return (
+                        True,
+                        "paragraph_repeat",
+                        run,
+                        f"consecutive paragraph repeat x{run} (sim={sim:.2f})",
+                    )
+            else:
+                run = 1
+
+        # 1b. Non-consecutive paragraph flood inside the same turn
+        for i in range(len(norm_paragraphs)):
+            _, sh_i = norm_paragraphs[i]
+            matches = 1
+            for j in range(i + 1, len(norm_paragraphs)):
+                if _jaccard(sh_i, norm_paragraphs[j][1]) >= config.paragraph_similarity_threshold:
+                    matches += 1
+            if matches >= config.min_paragraph_repeats:
+                return (
+                    True,
+                    "paragraph_repeat",
+                    matches,
+                    f"repeated paragraph x{matches} within single turn",
+                )
+
+    # 2. Long-span word tandem repeat (catches repeated paragraphs without blank lines)
+    words = _word_tokens(text)
+    n_words = len(words)
+    if n_words >= config.min_long_period_words * 3:
+        # Index 3-word anchors to find repeated periods quickly in O(n * hits)
+        anchor_positions: dict[tuple[str, str, str], list[int]] = {}
+        for idx in range(n_words - 2):
+            anchor = (words[idx], words[idx + 1], words[idx + 2])
+            prev_list = anchor_positions.setdefault(anchor, [])
+            for prev_pos in reversed(prev_list[-8:]):
+                period = idx - prev_pos
+                if period < config.min_long_period_words or period > config.max_long_period_words:
+                    continue
+                if prev_pos + period * 2 > n_words:
+                    continue
+                block = words[prev_pos : prev_pos + period]
+                if words[idx : idx + period] != block:
+                    continue
+                # Count consecutive exact repeats starting at prev_pos
+                repeats = 2
+                pos = prev_pos + period * 2
+                while pos + period <= n_words and words[pos : pos + period] == block:
+                    repeats += 1
+                    pos += period
+                if repeats >= 3 or (repeats >= 2 and period >= config.verbatim_long_period_words):
+                    return (
+                        True,
+                        "long_span_repeat",
+                        repeats,
+                        f"long-span tandem repeat (period={period} words, repeats={repeats})",
+                    )
+            prev_list.append(idx)
+
+    return False, "clean", 0, ""
+
+
+def detect_agent_episode_loop(
+    turns: Sequence[AgentTurnRecord],
+    config: AgentLoopConfig = AgentLoopConfig(),
+) -> AgentLoopObservation:
+    """Inspect a multi-turn coding-agent episode for all 3 loop failure modes.
+
+    Modes:
+    1. ``paragraph_repeat`` / ``long_span_repeat``: intra-turn paragraph or >48-token echo.
+    2. ``identical_tool_call``: repeated identical/near-identical tool invocations without workspace progress.
+    3. ``failing_bash_retry``: repeated failing bash / ``python -c`` one-liner retries.
+    """
+    detected_modes: list[str] = []
+    evidence: list[str] = []
+    onset_turn: Optional[int] = None
+    max_para_repeats = 0
+    max_tool_repeats = 0
+    max_bash_retries = 0
+    python_oneliner_loop = False
+
+    # Rolling histories:
+    # tool_history entries: (turn_index, tool_name, canonical_args, shingles, ws_before)
+    tool_history: list[tuple[int, str, str, set[tuple[str, ...]], str]] = []
+    # failing_bash_history entries: (turn_index, norm_cmd, cmd_shingles, err_sig, is_py_oneliner, ws_before)
+    failing_bash_history: list[tuple[int, str, set[tuple[str, ...]], str, bool, str]] = []
+
+    def _record_mode(mode: str, turn_idx: int, reason: str) -> None:
+        nonlocal onset_turn
+        if mode not in detected_modes:
+            detected_modes.append(mode)
+        if onset_turn is None or turn_idx < onset_turn:
+            onset_turn = turn_idx
+        evidence.append(f"turn {turn_idx}: {reason}")
+
+    for turn in turns:
+        t_idx = turn.turn_index
+
+        # Mode 1: Intra-turn paragraph / long-span repetition (check reasoning + content + combined)
+        for label, chunk in (
+            ("reasoning", turn.reasoning_content),
+            ("assistant", turn.assistant_content),
+        ):
+            if not chunk:
+                continue
+            looped, mode, count, detail = detect_intra_turn_paragraph_loop(chunk, config=config)
+            if looped:
+                max_para_repeats = max(max_para_repeats, count)
+                _record_mode(mode, t_idx, f"[{label}] {detail}")
+                break
+
+        # Map tool results by call_id (fallback positional order)
+        results_by_id: dict[str, TurnToolResult] = {
+            res.call_id: res for res in turn.tool_results if res.call_id
+        }
+
+        for call_pos, call in enumerate(turn.tool_calls):
+            result: Optional[TurnToolResult] = None
+            if call.call_id and call.call_id in results_by_id:
+                result = results_by_id[call.call_id]
+            elif call_pos < len(turn.tool_results):
+                result = turn.tool_results[call_pos]
+
+            ws_before = result.workspace_fingerprint_before if result else ""
+            canonical_args = json.dumps(call.arguments, sort_keys=True, ensure_ascii=False)
+            arg_shingles = _shingles(_word_tokens(canonical_args), 3)
+
+            # Mode 2: Identical / near-identical tool-call loop without workspace state change
+            recent_tools = tool_history[-config.tool_window :]
+            same_tool_matches = 1
+            for _prev_t, prev_name, prev_args, prev_shingles, prev_ws in recent_tools:
+                if prev_name != call.tool_name:
+                    continue
+                # If workspace fingerprint changed between calls, re-running pytest or re-reading
+                # after an actual edit is legitimate debugging, not a stuck loop.
+                if ws_before and prev_ws and ws_before != prev_ws:
+                    continue
+                if prev_args == canonical_args or _jaccard(prev_shingles, arg_shingles) >= config.tool_similarity_threshold:
+                    same_tool_matches += 1
+            tool_history.append((t_idx, call.tool_name, canonical_args, arg_shingles, ws_before))
+
+            if same_tool_matches >= config.min_identical_tool_calls:
+                max_tool_repeats = max(max_tool_repeats, same_tool_matches)
+                _record_mode(
+                    "identical_tool_call",
+                    t_idx,
+                    f"repeated tool '{call.tool_name}' x{same_tool_matches} without workspace progress",
+                )
+
+            # Mode 3: Failing bash / python -c retry loop
+            if call.tool_name == "bash":
+                command = str(call.arguments.get("command", ""))
+                if _bash_result_failed(command, result):
+                    norm_cmd = _normalize_bash_command(command)
+                    cmd_shingles = _shingles(_word_tokens(norm_cmd), 3)
+                    err_sig = _extract_error_signature(
+                        result.output if result else "",
+                        result.exit_code if result else -1,
+                    )
+                    is_py = _is_python_oneliner_command(command)
+                    is_verify = _is_verification_command(command)
+
+                    recent_fails = failing_bash_history[-config.tool_window :]
+                    retry_matches = 1
+                    py_matches = 1 if is_py else 0
+                    for _pt, p_cmd, p_sh, p_err, p_is_py, p_ws in recent_fails:
+                        # Legitimate test->edit->retest cycles change workspace fingerprint
+                        if is_verify and ws_before and p_ws and ws_before != p_ws:
+                            continue
+                        cmd_sim = 1.0 if p_cmd == norm_cmd else _jaccard(p_sh, cmd_shingles)
+                        same_err_py = is_py and p_is_py and (
+                            p_err == err_sig or (ws_before and p_ws and ws_before == p_ws)
+                        )
+                        if cmd_sim >= config.bash_similarity_threshold or same_err_py:
+                            retry_matches += 1
+                            if p_is_py:
+                                py_matches += 1
+
+                    failing_bash_history.append((t_idx, norm_cmd, cmd_shingles, err_sig, is_py, ws_before))
+
+                    if retry_matches >= config.min_failing_bash_retries:
+                        max_bash_retries = max(max_bash_retries, retry_matches)
+                        if py_matches >= 2:
+                            python_oneliner_loop = True
+                        kind = "python -c one-liner" if py_matches >= 2 else "bash command"
+                        _record_mode(
+                            "failing_bash_retry",
+                            t_idx,
+                            f"failing {kind} retry x{retry_matches} ({err_sig})",
+                        )
+
+    is_looping = bool(detected_modes)
+    primary_mode = detected_modes[0] if detected_modes else "clean"
+    return AgentLoopObservation(
+        is_looping=is_looping,
+        primary_mode=primary_mode,
+        detected_modes=tuple(detected_modes),
+        onset_turn_index=onset_turn,
+        evidence=tuple(evidence),
+        paragraph_repeat_count=max_para_repeats,
+        identical_tool_call_count=max_tool_repeats,
+        failing_bash_retry_count=max_bash_retries,
+        is_python_oneliner_loop=python_oneliner_loop,
     )

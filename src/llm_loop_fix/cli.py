@@ -12,6 +12,16 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import List
 
+from .agent_harness import (
+    SUPPORTED_TOOL_PROFILES,
+    OpenCodeAgentConfig,
+    OpenCodeSamplingConfig,
+    export_agent_trajectories_for_localization,
+    format_agent_benchmark_markdown,
+    run_opencode_agent_benchmark,
+    summarize_agent_benchmark,
+)
+from .agent_tasks import OPENCODE_PILOT_SUITE_ID
 from .cloud import (
     DOCTOR_MODES,
     diagnose_environment,
@@ -1268,6 +1278,55 @@ def main() -> None:
     ver_cv.add_argument("--max-peak-to-l2-ratio", type=float, default=None, help="Optional stricter anti-IDH peak-to-L2 ratio override")
     ver_cv.add_argument("--min-l2-norm", type=float, default=None)
     ver_cv.add_argument("--max-l2-norm", type=float, default=None)
+
+    run_ag = subparsers.add_parser(
+        "run-agent-benchmark",
+        help="WP14 run OpenCode-faithful multi-turn coding-agent loop benchmark against llama-server GGUF",
+    )
+    run_ag.add_argument("--server-url", required=True, help="Base URL of llama-server (e.g. http://127.0.0.1:1337)")
+    run_ag.add_argument("--model", default="coder-local", help="Model alias passed to /v1/chat/completions (default: coder-local)")
+    run_ag.add_argument("--api-key", default="", help="Optional Bearer API key (or path via --api-key-file)")
+    run_ag.add_argument("--api-key-file", help="Optional path to file containing Bearer API key (e.g. .llama-api-key)")
+    run_ag.add_argument("--suite", default=OPENCODE_PILOT_SUITE_ID, help=f"Agent task suite (default: {OPENCODE_PILOT_SUITE_ID})")
+    run_ag.add_argument("--split", choices=("all", "diag", "dev"), default="all", help="Task split filter (default: all)")
+    run_ag.add_argument("--task-ids", help="Optional comma-separated subset of task IDs to execute")
+    run_ag.add_argument("--target-context-tokens", type=int, default=196608, help="Target prefilled OpenCode conversation context tokens (default: 196608; use 0 for short baseline)")
+    run_ag.add_argument("--tool-profile", choices=SUPPORTED_TOOL_PROFILES, default="coder_local", help="OpenCode tool set (default: coder_local = read/edit/bash without glob/grep)")
+    run_ag.add_argument("--max-turns", type=int, default=16, help="Max assistant turns per task (default: 16)")
+    run_ag.add_argument("--no-early-stop-loop", action="store_true", help="Do not stop an episode early when a confirmed loop triggers")
+    run_ag.add_argument("--no-cache-prompt", action="store_true", help="Disable llama-server cache_prompt KV reuse")
+    run_ag.add_argument("--exact-prefix-tokenize", action="store_true", help="Call llama-server /tokenize while constructing the long-context prefix")
+    run_ag.add_argument("--temperature", type=float, default=0.6, help="Sampling temperature (default: 0.6, matches opencode.json)")
+    run_ag.add_argument("--top-k", type=int, default=20, help="Sampling top_k (default: 20)")
+    run_ag.add_argument("--top-p", type=float, default=0.95, help="Sampling top_p (default: 0.95)")
+    run_ag.add_argument("--min-p", type=float, default=0.0, help="Sampling min_p (default: 0.0)")
+    run_ag.add_argument("--presence-penalty", type=float, default=0.0, help="Sampling presence_penalty (default: 0.0)")
+    run_ag.add_argument("--repeat-penalty", type=float, default=1.2, help="Sampling repeat_penalty (default: 1.2)")
+    run_ag.add_argument("--max-tokens", type=int, default=8192, help="Max completion tokens per turn (default: 8192)")
+    run_ag.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
+    run_ag.add_argument("--bash-timeout-seconds", type=float, default=15.0, help="Per-bash-call timeout (default: 15s)")
+    run_ag.add_argument("--request-timeout-seconds", type=float, default=300.0, help="Per-turn HTTP timeout (default: 300s)")
+    run_ag.add_argument("--output-jsonl", required=True, help="Crash-resumable fsync-checkpointed episode JSONL path")
+    run_ag.add_argument("--summary-out", help="Optional atomic JSON summary output path")
+    run_ag.add_argument("--markdown-out", help="Optional Markdown summary report output path")
+
+    sum_ag = subparsers.add_parser(
+        "summarize-agent-benchmark",
+        help="WP14 summarize an OpenCode agent benchmark episode JSONL into JSON/Markdown",
+    )
+    sum_ag.add_argument("--episode-jsonl", required=True, help="Path to episode JSONL produced by run-agent-benchmark")
+    sum_ag.add_argument("--summary-out", help="Optional atomic JSON summary output path")
+    sum_ag.add_argument("--markdown-out", help="Optional Markdown report output path")
+
+    exp_ag = subparsers.add_parser(
+        "export-agent-trajectories",
+        help="WP14 export looping onset & clean passing turns from an agent benchmark JSONL for WP05 localization",
+    )
+    exp_ag.add_argument("--episode-jsonl", required=True, help="Path to episode JSONL produced by run-agent-benchmark")
+    exp_ag.add_argument("--output-jsonl", required=True, help="Destination localization trajectory JSONL path")
+    exp_ag.add_argument("--server-url", help="Optional live llama-server URL to tokenize prompts/responses via /tokenize")
+    exp_ag.add_argument("--api-key", default="", help="Optional Bearer API key for llama-server")
+    exp_ag.add_argument("--api-key-file", help="Optional path to file containing Bearer API key")
 
     for cmd in ("diagnose", "run"):
         sub = subparsers.add_parser(cmd)
@@ -2542,6 +2601,99 @@ def main() -> None:
                 min_l2_norm=args.min_l2_norm,
                 max_l2_norm=args.max_l2_norm,
                 require_local_origin=not args.allow_unauthenticated_self_check,
+            )
+            print(json.dumps(receipt, sort_keys=True, separators=(",", ":"), allow_nan=False))
+        except (OSError, UnicodeError, ValueError, RuntimeError, RecursionError, KeyError) as error:
+            parser.error(str(error))
+        return
+
+    if args.command == "run-agent-benchmark":
+        try:
+            api_key = args.api_key
+            if not api_key and args.api_key_file:
+                api_key = Path(args.api_key_file).read_text(encoding="utf-8").strip()
+            task_ids = (
+                [item.strip() for item in args.task_ids.split(",") if item.strip()]
+                if args.task_ids
+                else None
+            )
+            sampling = OpenCodeSamplingConfig(
+                temperature=args.temperature,
+                top_k=args.top_k,
+                top_p=args.top_p,
+                min_p=args.min_p,
+                presence_penalty=args.presence_penalty,
+                repeat_penalty=args.repeat_penalty,
+                max_tokens=args.max_tokens,
+                seed=args.seed,
+            )
+            cfg = OpenCodeAgentConfig(
+                server_url=args.server_url,
+                model=args.model,
+                suite_id=args.suite,
+                split=args.split,
+                target_context_tokens=args.target_context_tokens,
+                tool_profile=args.tool_profile,
+                max_turns=args.max_turns,
+                early_stop_on_loop=not args.no_early_stop_loop,
+                bash_timeout_seconds=args.bash_timeout_seconds,
+                request_timeout_seconds=args.request_timeout_seconds,
+                api_key=api_key,
+                cache_prompt=not args.no_cache_prompt,
+                use_server_tokenize_for_prefix=args.exact_prefix_tokenize,
+                sampling=sampling,
+            )
+
+            def _log_episode(ep: dict) -> None:
+                obs = ep.get("loop_observation") or {}
+                print(
+                    f"[Agent] {ep['task_id']} | pytest={'PASS' if ep.get('passed_pytest') else 'FAIL'} "
+                    f"| loop={obs.get('primary_mode', 'clean')} "
+                    f"| py_c={obs.get('is_python_oneliner_loop', False)} "
+                    f"| turns={ep.get('turn_count')} | init_tok={ep.get('initial_prompt_tokens')} "
+                    f"| {ep.get('wall_seconds')}s ({ep.get('stop_reason')})",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+            summary = run_opencode_agent_benchmark(
+                cfg,
+                output_jsonl=args.output_jsonl,
+                summary_out=args.summary_out,
+                markdown_out=args.markdown_out,
+                task_ids=task_ids,
+                on_episode_complete=_log_episode,
+            )
+            print(json.dumps(summary, sort_keys=True, separators=(",", ":"), allow_nan=False))
+        except (OSError, UnicodeError, ValueError, RuntimeError, RecursionError, KeyError) as error:
+            parser.error(str(error))
+        return
+
+    if args.command == "summarize-agent-benchmark":
+        try:
+            summary = summarize_agent_benchmark(args.episode_jsonl)
+            if args.summary_out:
+                _write_json_atomic(
+                    args.summary_out,
+                    json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+                )
+            if args.markdown_out:
+                _write_json_atomic(args.markdown_out, format_agent_benchmark_markdown(summary))
+            print(json.dumps(summary, sort_keys=True, separators=(",", ":"), allow_nan=False))
+        except (OSError, UnicodeError, ValueError, RuntimeError, RecursionError, KeyError) as error:
+            parser.error(str(error))
+        return
+
+    if args.command == "export-agent-trajectories":
+        try:
+            api_key = args.api_key
+            if not api_key and args.api_key_file:
+                api_key = Path(args.api_key_file).read_text(encoding="utf-8").strip()
+            receipt = export_agent_trajectories_for_localization(
+                args.episode_jsonl,
+                args.output_jsonl,
+                server_url=args.server_url,
+                api_key=api_key,
             )
             print(json.dumps(receipt, sort_keys=True, separators=(",", ":"), allow_nan=False))
         except (OSError, UnicodeError, ValueError, RuntimeError, RecursionError, KeyError) as error:
