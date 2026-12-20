@@ -138,11 +138,11 @@ def test_norm_matched_random_direction_same_layer_asymmetric_writers(dtype):
             mlp_down = nn.Linear(32, 16, bias=False)
             attn_o = nn.Linear(16, 16, bias=False)
             with torch.no_grad():
-                # Make row 0 strongly energized on mlp_down and weak on attn_o (asymmetric ratio)
-                mlp_w = torch.randn((16, 32), generator=g) * 0.2
-                mlp_w[0, :4] = 2.5
-                attn_w = torch.randn((16, 16), generator=g) * 0.2
-                attn_w[0, :4] = 0.15
+                # 6x asymmetric alignment along row 0 (MLP above random norm, Attn below random norm)
+                mlp_w = torch.randn((16, 32), generator=g) * 1.0
+                mlp_w[0, :4] = 1.5
+                attn_w = torch.randn((16, 16), generator=g) * 0.3
+                attn_w[0, :4] = 0.25
                 mlp_down.weight.copy_(mlp_w.to(dtype=dtype))
                 attn_o.weight.copy_(attn_w.to(dtype=dtype))
             layer = nn.Module()
