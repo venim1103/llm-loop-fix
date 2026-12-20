@@ -213,12 +213,30 @@ def test_long_context_prefix_builder_reaches_target_without_false_loops() -> Non
     task = load_agent_suite(OPENCODE_PILOT_SUITE_ID, task_ids=["semver_sort"])[0]
     msgs, est_tok = build_long_context_prefix_messages(task=task, target_context_tokens=16384)
     assert len(msgs) >= 12
-    assert 13000 <= est_tok <= 17000
+    assert 12000 <= est_tok <= 16384
     assert msgs[-1]["role"] == "assistant"
     assert msgs[-1]["content"] == "Done"
     # Verify deterministic reconstruction
     msgs2, est_tok2 = build_long_context_prefix_messages(task=task, target_context_tokens=16384)
     assert msgs == msgs2 and est_tok == est_tok2
+
+    # Verify 1-call calibration adapts to a dense 2.0 chars/tok tokenizer without exceeding budget
+    calls = 0
+
+    def _dense_tokenizer(text: str) -> int:
+        nonlocal calls
+        calls += 1
+        return max(1, len(text) // 2)
+
+    msgs_cal, cal_tok = build_long_context_prefix_messages(
+        task=task,
+        target_context_tokens=32768,
+        token_counter=_dense_tokenizer,
+    )
+    assert calls == 1
+    assert 24000 <= cal_tok <= 32768
+    total_chars = sum(len(str(m.get("content") or "")) for m in msgs_cal)
+    assert total_chars // 2 <= 32768
 
 
 # ---------------------------------------------------------------------------

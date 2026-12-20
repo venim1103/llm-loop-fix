@@ -1558,7 +1558,7 @@ def build_long_context_prefix_messages(
     task: AgentCodingTask,
     target_context_tokens: int,
     token_counter: Optional[Callable[[str], int]] = None,
-    chars_per_token_estimate: float = 3.7,
+    chars_per_token_estimate: float = 2.45,
 ) -> tuple[list[dict[str, Any]], int]:
     """Synthesize realistic prior OpenCode multi-turn history up to ``target_context_tokens``.
 
@@ -1567,28 +1567,55 @@ def build_long_context_prefix_messages(
     the real task at ~64K/128K/196K-205K tokens with an authentic OpenCode tool-call state
     distribution (not flat dummy text).
 
+    When ``token_counter`` is supplied, the first sprint bundle is measured once to calibrate
+    the exact chars-per-token density (including ChatML/tool-call template overhead) for the
+    active model's tokenizer.
+
     Returns ``(messages, estimated_or_exact_tokens)``.
     """
     if target_context_tokens <= 0:
         return [], 0
 
-    def _count_text(text: str) -> int:
-        if token_counter is not None:
-            return max(1, int(token_counter(text)))
-        return max(1, int(round(len(text) / chars_per_token_estimate)))
+    calibrated_cpt: Optional[float] = None
+    # Per-bundle overhead for 6 ChatML messages + Jinja tool_call/tool_response wrappers
+    _TEMPLATE_OVERHEAD_PER_BUNDLE = 96
+
+    def _bundle_plain_text(bundle: Sequence[dict[str, Any]]) -> str:
+        parts: list[str] = []
+        for msg in bundle:
+            parts.append(str(msg.get("role") or ""))
+            if msg.get("content"):
+                parts.append(str(msg["content"]))
+            for tc in msg.get("tool_calls") or ():
+                fn = tc.get("function") or {}
+                parts.append(f"{fn.get('name', '')} {fn.get('arguments', '')}")
+        return "\n".join(parts)
+
+    def _count_bundle(bundle: Sequence[dict[str, Any]]) -> int:
+        nonlocal calibrated_cpt
+        plain = _bundle_plain_text(bundle)
+        if token_counter is not None and calibrated_cpt is None:
+            try:
+                measured = max(1, int(token_counter(plain))) + _TEMPLATE_OVERHEAD_PER_BUNDLE
+                calibrated_cpt = max(1.2, min(6.0, len(plain) / measured))
+                return measured
+            except Exception:  # noqa: BLE001
+                calibrated_cpt = chars_per_token_estimate
+        cpt = calibrated_cpt if calibrated_cpt is not None else chars_per_token_estimate
+        return max(1, int(round(len(plain) / cpt)))
 
     messages: list[dict[str, Any]] = []
     total_tokens = 0
     sprint_idx = 0
 
-    # Reserve ~5% margin for system prompt + current task prompt + tool schemas
-    budget = max(0, int(target_context_tokens * 0.96))
+    # Reserve ~6% margin for system prompt + tool schemas + current task prompt
+    budget = max(0, int(target_context_tokens * 0.94))
 
     while total_tokens < budget:
         sprint_idx += 1
         call_read_id = f"hist_read_{sprint_idx}"
         call_bash_id = f"hist_bash_{sprint_idx}"
-        # Bundle 4 distinct module snippets per prior sprint read so 200K builds in ~70 realistic turns
+        # Bundle 4 distinct module snippets per prior sprint read so 200K builds in ~50 realistic turns
         # (fast to serialize and closely mimics real multi-file OpenCode sessions).
         blocks = [_synth_module_block(sprint_idx * 4 + k, task.task_id) for k in range(4)]
         file_content = "\n\n".join(blocks)
@@ -1650,16 +1677,16 @@ def build_long_context_prefix_messages(
         }
 
         turn_bundle = [user_msg, asst_read, tool_read, asst_bash, tool_bash, asst_done]
-        bundle_text = json.dumps(turn_bundle, ensure_ascii=False)
-        bundle_tokens = _count_text(bundle_text)
+        bundle_tokens = _count_bundle(turn_bundle)
 
         if total_tokens + bundle_tokens > budget and messages:
             # Trim the final read payload proportionally to hit target_context_tokens tightly
             remaining = budget - total_tokens
+            cpt = calibrated_cpt if calibrated_cpt is not None else chars_per_token_estimate
             if remaining > 400:
-                char_budget = max(256, int(remaining * chars_per_token_estimate) - 350)
+                char_budget = max(256, int(remaining * cpt) - 500)
                 tool_read["content"] = numbered_lines[:char_budget]
-                bundle_tokens = _count_text(json.dumps(turn_bundle, ensure_ascii=False))
+                bundle_tokens = _count_bundle(turn_bundle)
                 messages.extend(turn_bundle)
                 total_tokens += bundle_tokens
             break

@@ -1295,7 +1295,7 @@ def main() -> None:
     run_ag.add_argument("--max-turns", type=int, default=16, help="Max assistant turns per task (default: 16)")
     run_ag.add_argument("--no-early-stop-loop", action="store_true", help="Do not stop an episode early when a confirmed loop triggers")
     run_ag.add_argument("--no-cache-prompt", action="store_true", help="Disable llama-server cache_prompt KV reuse")
-    run_ag.add_argument("--exact-prefix-tokenize", action="store_true", help="Call llama-server /tokenize while constructing the long-context prefix")
+    run_ag.add_argument("--no-server-prefix-tokenize", action="store_true", help="Disable 1-call llama-server /tokenize calibration for the long-context prefix")
     run_ag.add_argument("--temperature", type=float, default=0.6, help="Sampling temperature (default: 0.6, matches opencode.json)")
     run_ag.add_argument("--top-k", type=int, default=20, help="Sampling top_k (default: 20)")
     run_ag.add_argument("--top-p", type=float, default=0.95, help="Sampling top_p (default: 0.95)")
@@ -2640,7 +2640,7 @@ def main() -> None:
                 request_timeout_seconds=args.request_timeout_seconds,
                 api_key=api_key,
                 cache_prompt=not args.no_cache_prompt,
-                use_server_tokenize_for_prefix=args.exact_prefix_tokenize,
+                use_server_tokenize_for_prefix=not args.no_server_prefix_tokenize,
                 sampling=sampling,
             )
 

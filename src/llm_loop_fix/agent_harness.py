@@ -125,7 +125,7 @@ class OpenCodeAgentConfig:
     request_timeout_seconds: float = 300.0
     api_key: str = ""
     cache_prompt: bool = True
-    use_server_tokenize_for_prefix: bool = False
+    use_server_tokenize_for_prefix: bool = True
     sampling: OpenCodeSamplingConfig = field(default_factory=OpenCodeSamplingConfig)
     loop_config: AgentLoopConfig = field(default_factory=AgentLoopConfig)
     system_prompt: Optional[str] = None
