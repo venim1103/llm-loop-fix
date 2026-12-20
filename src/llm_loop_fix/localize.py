@@ -687,6 +687,166 @@ def _validate_norm_match_inputs(
 
 
 @torch.no_grad()
+def _calibrate_multi_target_layer_direction(
+    layer_targets: Sequence,
+    weights: Dict[str, torch.Tensor],
+    target_norms: Dict[str, float],
+    *,
+    alpha: float,
+    gen: torch.Generator,
+    orthogonalize: bool,
+) -> Optional[torch.Tensor]:
+    """Solve for ONE shared unit vector v (orthogonal to u_ref if requested) matching all target norms in a layer."""
+    first = layer_targets[0]
+    d_out = first.parameter.shape[0]
+    u_ref = torch.tensor(first.direction, dtype=torch.float32, device="cpu")
+    u_ref_d = u_ref.double()
+    u_ref_n = float(torch.linalg.vector_norm(u_ref_d).item())
+    if orthogonalize:
+        if d_out < 2 or not math.isfinite(u_ref_n) or u_ref_n <= 1e-12:
+            return None
+        u_ref_d = u_ref_d / u_ref_n
+
+    # Selected-column matrices M_i [d_out, K_i] projected orthogonal to u_ref if requested
+    mats: List[torch.Tensor] = []
+    basis_parts: List[torch.Tensor] = []
+    for t in layer_targets:
+        w = weights[t.parameter.name]
+        col_idx = torch.tensor(t.columns, dtype=torch.long, device=w.device)
+        m_i = w.detach().index_select(1, col_idx).cpu().double()
+        if orthogonalize:
+            m_i = m_i - torch.outer(u_ref_d, torch.mv(m_i.t(), u_ref_d))
+        mats.append(m_i)
+        col_norms = torch.linalg.vector_norm(m_i, dim=0)
+        nonzero = col_norms > 1e-12
+        if bool(nonzero.any()):
+            basis_parts.append(m_i[:, nonzero] / col_norms[nonzero].unsqueeze(0))
+
+    raw = torch.randn((d_out,), generator=gen, dtype=torch.float32).double()
+    if orthogonalize:
+        raw = raw - torch.dot(raw, u_ref_d) * u_ref_d
+    raw_n = float(torch.linalg.vector_norm(raw).item())
+    if not math.isfinite(raw_n) or raw_n <= 1e-12:
+        return None
+    base_d = raw / raw_n
+    basis_parts.append(base_d.unsqueeze(1))
+
+    # Add a seeded random vector from the joint nullspace of [M_1, ..., M_m, u_ref] if available,
+    # so zero-energy directions exist inside the reduced subspace Q.
+    if basis_parts:
+        m_all = torch.cat(mats, dim=1)
+        u_m, s_m, _ = torch.linalg.svd(m_all, full_matrices=False)
+        active = s_m > 1e-10
+        r_null = torch.randn((d_out,), generator=gen, dtype=torch.float32).double()
+        if orthogonalize:
+            r_null = r_null - torch.dot(r_null, u_ref_d) * u_ref_d
+        if bool(active.any()):
+            u_act = u_m[:, active]
+            r_null = r_null - u_act @ (u_act.t() @ r_null)
+        if orthogonalize:
+            r_null = r_null - torch.dot(r_null, u_ref_d) * u_ref_d
+        rn = float(torch.linalg.vector_norm(r_null).item())
+        if math.isfinite(rn) and rn > 1e-8:
+            basis_parts.append((r_null / rn).unsqueeze(1))
+
+    basis_mat = torch.cat(basis_parts, dim=1)
+    u_q, s_q, _ = torch.linalg.svd(basis_mat, full_matrices=False)
+    keep = s_q > 1e-10
+    if not bool(keep.any()):
+        return base_d.float()
+    q_mat = u_q[:, keep]  # [d_out, r] orthonormal, orthogonal to u_ref_d
+    if orthogonalize:
+        q_mat = q_mat - torch.outer(u_ref_d, torch.mv(q_mat.t(), u_ref_d))
+        q_mat, _ = torch.linalg.qr(q_mat, mode="reduced")
+
+    m_count = len(layer_targets)
+    a_mats: List[torch.Tensor] = []
+    goal_energies: List[float] = []
+    max_feasible_ratio = 1.0
+    for t, m_i in zip(layer_targets, mats):
+        b_i = q_mat.t() @ m_i  # [r, K_i]
+        a_i = b_i @ b_i.t()    # [r, r] symmetric PSD
+        a_mats.append(a_i)
+        g_e = (target_norms[t.parameter.name] / float(alpha)) ** 2
+        goal_energies.append(g_e)
+        eigvals = torch.linalg.eigvalsh(a_i)
+        smax = float(eigvals[-1].item()) if eigvals.numel() > 0 else 0.0
+        if g_e > 0.0 and smax > 1e-12 and g_e > 0.95 * smax:
+            max_feasible_ratio = max(max_feasible_ratio, g_e / (0.95 * smax))
+
+    # If any target norm exceeds the orthogonal subspace ceiling at proposal.alpha, preserve exact
+    # inter-matrix energy ratios so subsequent alpha bisection hits all matrices simultaneously.
+    scaled_goals = [g_e / max_feasible_ratio for g_e in goal_energies]
+    denoms = [max(g_e, 1e-12) for g_e in scaled_goals]
+
+    # Seeded initial unit vector on S^{r-1}, nudged slightly into active eigenspaces if nearly orthogonal
+    c = q_mat.t() @ base_d
+    for a_i, g_e in zip(a_mats, scaled_goals):
+        if g_e > 0.0 and float(torch.dot(c, a_i @ c).item()) <= 1e-12:
+            eigvals, eigvecs = torch.linalg.eigh(a_i)
+            c = c + 0.05 * eigvecs[:, -1]
+    cn = float(torch.linalg.vector_norm(c).item())
+    if not math.isfinite(cn) or cn <= 1e-12:
+        return base_d.float()
+    c = c / cn
+
+    # Damped Gauss-Newton / Levenberg-Marquardt on the unit sphere S^{r-1}
+    eye_m = torch.eye(m_count, dtype=torch.float64)
+    lam = 1e-4
+    for _ in range(64):
+        ac_list = [a_i @ c for a_i in a_mats]
+        vals = [float(torch.dot(c, ac).item()) for ac in ac_list]
+        res_list = [(vals[i] - scaled_goals[i]) / denoms[i] for i in range(m_count)]
+        loss = 0.5 * sum(x * x for x in res_list)
+        if max(abs(x) for x in res_list) < 1e-8:
+            break
+        j_rows = [
+            (2.0 / denoms[i]) * (ac_list[i] - vals[i] * c)
+            for i in range(m_count)
+        ]
+        j_mat = torch.stack(j_rows, dim=0)  # [m, r]
+        res_vec = torch.tensor(res_list, dtype=torch.float64)
+        gram = j_mat @ j_mat.t() + lam * eye_m
+        try:
+            y = torch.linalg.solve(gram, res_vec)
+        except RuntimeError:
+            lam *= 10.0
+            continue
+        dc = -(j_mat.t() @ y)
+        step = 1.0
+        accepted = False
+        for _ in range(12):
+            cand = c + step * dc
+            cand_n = float(torch.linalg.vector_norm(cand).item())
+            if not math.isfinite(cand_n) or cand_n <= 1e-12:
+                step *= 0.5
+                continue
+            cand = cand / cand_n
+            cand_loss = 0.5 * sum(
+                ((float(torch.dot(cand, a_mats[i] @ cand).item()) - scaled_goals[i]) / denoms[i]) ** 2
+                for i in range(m_count)
+            )
+            if cand_loss < loss:
+                c = cand
+                lam = max(1e-10, lam * 0.3)
+                accepted = True
+                break
+            step *= 0.5
+        if not accepted:
+            lam *= 10.0
+            if lam > 1e8:
+                break
+
+    v_full = (q_mat @ c).float()
+    if orthogonalize:
+        return _orthogonalize_unit(v_full, u_ref)
+    v_n = float(torch.linalg.vector_norm(v_full).item())
+    if not math.isfinite(v_n) or v_n <= 1e-8:
+        return None
+    return v_full / v_n
+
+
+@torch.no_grad()
 def _calibrate_layer_direction_for_alpha(
     layer_targets: Sequence,
     weights: Dict[str, torch.Tensor],
@@ -697,6 +857,15 @@ def _calibrate_layer_direction_for_alpha(
     orthogonalize: bool,
 ) -> Optional[torch.Tensor]:
     """Find a unit vector (orthogonal to u_target if requested) matching layer stored Frobenius norm."""
+    if len(layer_targets) > 1:
+        return _calibrate_multi_target_layer_direction(
+            layer_targets,
+            weights,
+            target_norms,
+            alpha=alpha,
+            gen=gen,
+            orthogonalize=orthogonalize,
+        )
     first = layer_targets[0]
     d_out = first.parameter.shape[0]
     u_ref = torch.tensor(first.direction, dtype=torch.float32, device="cpu")
@@ -911,9 +1080,9 @@ def build_norm_matched_random_direction_control(
     )
     best_attempt: Optional[tuple[float, float, NormMatchedControlResult]] = None
     for draw in range(1, max_draws + 1):
-        target_dirs: Dict[str, tuple[float, ...]] = {}
+        layer_dirs: Dict[int, tuple[float, ...]] = {}
         failed_layer = False
-        for _layer_idx, group in layer_groups.items():
+        for layer_idx, group in layer_groups.items():
             vec = _calibrate_layer_direction_for_alpha(
                 group, weights, target_norms,
                 alpha=proposal.alpha, gen=gen, orthogonalize=orthogonalize,
@@ -921,34 +1090,7 @@ def build_norm_matched_random_direction_control(
             if vec is None:
                 failed_layer = True
                 break
-            shared_ok = True
-            if len(group) > 1:
-                for t in group:
-                    t_norm = target_norms[t.parameter.name]
-                    c_norm = _stored_delta_frob_norm(weights[t.parameter.name], vec, t.columns, proposal.alpha)
-                    rel_err = abs(c_norm - t_norm) / t_norm if t_norm > 0.0 else (0.0 if c_norm == 0.0 else math.inf)
-                    if rel_err > norm_rel_tol:
-                        shared_ok = False
-                        break
-            if shared_ok:
-                vec_tuple = tuple(vec.tolist())
-                for t in group:
-                    target_dirs[t.parameter.name] = vec_tuple
-            else:
-                # Multiple distinct writers in the same layer (e.g. L31.mlp + L31.self_attn.o_proj)
-                # can have strongly asymmetric projection ratios along u_target; calibrate each
-                # target's orthogonal control direction independently to match its own stored norm.
-                for t in group:
-                    t_vec = _calibrate_layer_direction_for_alpha(
-                        [t], weights, target_norms,
-                        alpha=proposal.alpha, gen=gen, orthogonalize=orthogonalize,
-                    )
-                    if t_vec is None:
-                        failed_layer = True
-                        break
-                    target_dirs[t.parameter.name] = tuple(t_vec.tolist())
-                if failed_layer:
-                    break
+            layer_dirs[layer_idx] = tuple(vec.tolist())
         if failed_layer:
             continue
 
@@ -956,7 +1098,7 @@ def build_norm_matched_random_direction_control(
             PatchTarget(
                 parameter=target.parameter,
                 layer_idx=target.layer_idx,
-                direction=target_dirs[target.parameter.name],
+                direction=layer_dirs[target.layer_idx],
                 columns=target.columns,
             )
             for target in proposal.targets

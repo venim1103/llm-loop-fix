@@ -169,6 +169,7 @@ def test_norm_matched_random_direction_same_layer_asymmetric_writers(dtype):
     )
     assert calibrated.total_relative_error <= 0.02
     assert all(err <= 0.02 for _, err in calibrated.per_matrix_relative_errors)
+    assert calibrated.control_proposal.targets[0].direction == calibrated.control_proposal.targets[1].direction
     for t_target, t_ctrl in zip(targeted.targets, calibrated.control_proposal.targets):
         dot = sum(a * b for a, b in zip(t_target.direction, t_ctrl.direction))
         assert abs(dot) < 1e-4
