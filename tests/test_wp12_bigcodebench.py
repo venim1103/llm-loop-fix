@@ -862,3 +862,14 @@ def test_torch_chunked_prefill_matches_single_pass_exact() -> None:
     for layer_idx in ref.residual_loop_sum:
         assert torch.allclose(chunked.residual_loop_sum[layer_idx], ref.residual_loop_sum[layer_idx], atol=1e-5)
         assert torch.allclose(chunked.residual_clean_sum[layer_idx], ref.residual_clean_sum[layer_idx], atol=1e-5)
+
+
+def test_runner_abstained_summary_passes_diag_telemetry() -> None:
+    runner_text = (Path(__file__).resolve().parents[1] / "scripts" / "run_native_gpu.sh").read_text(encoding="utf-8")
+    marker = 'if [[ "$loc_outcome" != "materialized" ]]; then'
+    idx = runner_text.find(marker)
+    assert idx != -1
+    block = runner_text[idx : idx + 1200]
+    assert "summarize-discovery" in block
+    assert "abstain_sum_args+=(--telemetry" in block
+    assert '*.telemetry.json' in block

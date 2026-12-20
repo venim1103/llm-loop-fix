@@ -1656,11 +1656,20 @@ stage_discovery() {
     loc_outcome=$(read_json_field "$trial_rec" "outcome")
     if [[ "$loc_outcome" != "materialized" ]]; then
         printf '[Native] Localization abstained (%s); writing summary.\n' "$loc_outcome"
-        run_cli summarize-discovery \
-            --budget-contract "$budget_json" \
-            --trial-receipt "$trial_rec" \
-            --output-json "$RUN_DIR/wp07_discovery_summary.json" \
-            --output-md "$RUN_DIR/wp07_discovery_summary.md" >/dev/null
+        local -a abstain_sum_args=(
+            summarize-discovery
+            --budget-contract "$budget_json"
+            --trial-receipt "$trial_rec"
+            --output-json "$RUN_DIR/wp07_discovery_summary.json"
+            --output-md "$RUN_DIR/wp07_discovery_summary.md"
+        )
+        local _af
+        if [[ -d "$diag_dir" ]]; then
+            while IFS= read -r _af; do
+                [[ -n "$_af" ]] && abstain_sum_args+=(--telemetry "$_af")
+            done < <(find "$diag_dir" -maxdepth 1 -type f -name '*.telemetry.json' 2>/dev/null | sort)
+        fi
+        run_cli "${abstain_sum_args[@]}" >/dev/null
         stage_mirror
         return 0
     fi

@@ -653,10 +653,12 @@ def sync_run_checkpoints(
         scanned = 0
         for dirpath, dirnames, filenames in os.walk(os.fspath(src_root), followlinks=False):
             current = Path(dirpath)
-            # Refuse symlinks in directory traversal
+            # Refuse symlinks in directory traversal; skip top-level transient models/ staging dir
             dirnames.sort()
             kept_dirs: list[str] = []
             for dname in dirnames:
+                if current == src_root and dname == "models":
+                    continue
                 dpath = current / dname
                 if dpath.is_symlink():
                     raise ValueError(f"Refusing symlinked directory during checkpoint sync: {dpath}")

@@ -293,6 +293,34 @@ def test_sync_run_checkpoints_hydrate_mirror_heavy_exclusion_and_symlink_refusal
     assert (tiny_dst / "state.json").read_text(encoding="utf-8") == '{"v":2}\n'
 
 
+def test_sync_run_checkpoints_skips_top_level_models_directory(tmp_path: Path):
+    local_dir = tmp_path / "local_run"
+    mirror_dir = tmp_path / "drive_mirror"
+    (local_dir / "diag").mkdir(parents=True)
+    (local_dir / "models" / "demo_base" / ".cache" / "huggingface").mkdir(parents=True)
+
+    (local_dir / "diag" / "base.telemetry.json").write_text('{"status":"completed"}\n', encoding="utf-8")
+    (local_dir / "models" / "demo_base" / "config.json").write_text('{"model_type":"qwen3_5"}\n', encoding="utf-8")
+    (local_dir / "models" / "demo_base" / ".cache" / "huggingface" / "tree.json").write_text("{}\n", encoding="utf-8")
+    # Even a symlink inside models/ (e.g. HF Hub cache) must not crash checkpoint mirroring
+    ext = tmp_path / "external_blob.json"
+    ext.write_text("{}\n", encoding="utf-8")
+    (local_dir / "models" / "demo_base" / "linked.json").symlink_to(ext)
+
+    mirror_rec = sync_run_checkpoints(local_dir, mirror_dir, direction="mirror")
+    copied_paths = [c["relative_path"] for c in mirror_rec.copied_files]
+    assert copied_paths == ["diag/base.telemetry.json"]
+    assert not (mirror_dir / "models").exists()
+
+    # Legacy mirrors that already contain models/ stubs must not hydrate them into a fresh local run
+    (mirror_dir / "models" / "legacy_base").mkdir(parents=True)
+    (mirror_dir / "models" / "legacy_base" / "config.json").write_text("{}\n", encoding="utf-8")
+    fresh_local = tmp_path / "fresh_local"
+    hyd_rec = sync_run_checkpoints(fresh_local, mirror_dir, direction="hydrate")
+    assert [c["relative_path"] for c in hyd_rec.copied_files] == ["diag/base.telemetry.json"]
+    assert not (fresh_local / "models").exists()
+
+
 def test_sync_run_checkpoints_hydrate_validates_jsonl_extension_and_cli_override(
     tmp_path: Path, monkeypatch, capsys
 ):
