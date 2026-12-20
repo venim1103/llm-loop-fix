@@ -128,6 +128,54 @@ def test_norm_matched_orthogonal_random_direction_single_and_multi_layer(dtype):
 
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float32])
+def test_norm_matched_random_direction_same_layer_asymmetric_writers(dtype):
+    """Two writers in the same layer (e.g. L31.mlp + L31.self_attn.o_proj) with asymmetric alignment must calibrate."""
+
+    class _SameLayerHybridModel(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            g = torch.Generator().manual_seed(31415)
+            mlp_down = nn.Linear(32, 16, bias=False)
+            attn_o = nn.Linear(16, 16, bias=False)
+            with torch.no_grad():
+                # Make row 0 strongly energized on mlp_down and weak on attn_o (asymmetric ratio)
+                mlp_w = torch.randn((16, 32), generator=g) * 0.2
+                mlp_w[0, :4] = 2.5
+                attn_w = torch.randn((16, 16), generator=g) * 0.2
+                attn_w[0, :4] = 0.15
+                mlp_down.weight.copy_(mlp_w.to(dtype=dtype))
+                attn_o.weight.copy_(attn_w.to(dtype=dtype))
+            layer = nn.Module()
+            layer.mlp = nn.Module()
+            layer.mlp.down_proj = mlp_down
+            layer.self_attn = nn.Module()
+            layer.self_attn.o_proj = attn_o
+            self.model = nn.Module()
+            self.model.layers = nn.ModuleList([layer])
+
+    model = _SameLayerHybridModel()
+    baseline = capture_model_baseline(model)
+    params = {t.name: t for t in baseline.tensors if t.kind == "parameter"}
+    u = (1.0,) + (0.0,) * 15
+    targets = (
+        PatchTarget(params["model.layers.0.mlp.down_proj.weight"], 0, u, (0, 1, 2, 3)),
+        PatchTarget(params["model.layers.0.self_attn.o_proj.weight"], 0, u, (0, 1, 2, 3)),
+    )
+    budget = PatchBudget(6.0, 2, 1, 2 * 16 * 4, 2 * 16 * 4, 10.0, 10.0)
+    targeted = PatchProposal(baseline=baseline, budget=budget, alpha=1.0, targets=targets)
+
+    calibrated = build_norm_matched_random_direction_control(
+        model, targeted, seed=0, norm_rel_tol=0.02, orthogonalize=True
+    )
+    assert calibrated.total_relative_error <= 0.02
+    assert all(err <= 0.02 for _, err in calibrated.per_matrix_relative_errors)
+    for t_target, t_ctrl in zip(targeted.targets, calibrated.control_proposal.targets):
+        dot = sum(a * b for a, b in zip(t_target.direction, t_ctrl.direction))
+        assert abs(dot) < 1e-4
+    assert capture_model_baseline(model) == baseline
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float32])
 def test_norm_matched_random_column_control_and_unmatchable_budget_refusal(dtype):
     model = _TwoLayerMLPModel(d_out=16, d_in=32, seed=202, dtype=dtype)
     baseline, multi = _make_targeted_proposal(model, alpha=1.5, max_alpha=6.0)

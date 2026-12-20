@@ -911,9 +911,9 @@ def build_norm_matched_random_direction_control(
     )
     best_attempt: Optional[tuple[float, float, NormMatchedControlResult]] = None
     for draw in range(1, max_draws + 1):
-        layer_dirs: Dict[int, tuple[float, ...]] = {}
+        target_dirs: Dict[str, tuple[float, ...]] = {}
         failed_layer = False
-        for layer_idx, group in layer_groups.items():
+        for _layer_idx, group in layer_groups.items():
             vec = _calibrate_layer_direction_for_alpha(
                 group, weights, target_norms,
                 alpha=proposal.alpha, gen=gen, orthogonalize=orthogonalize,
@@ -921,7 +921,34 @@ def build_norm_matched_random_direction_control(
             if vec is None:
                 failed_layer = True
                 break
-            layer_dirs[layer_idx] = tuple(vec.tolist())
+            shared_ok = True
+            if len(group) > 1:
+                for t in group:
+                    t_norm = target_norms[t.parameter.name]
+                    c_norm = _stored_delta_frob_norm(weights[t.parameter.name], vec, t.columns, proposal.alpha)
+                    rel_err = abs(c_norm - t_norm) / t_norm if t_norm > 0.0 else (0.0 if c_norm == 0.0 else math.inf)
+                    if rel_err > norm_rel_tol:
+                        shared_ok = False
+                        break
+            if shared_ok:
+                vec_tuple = tuple(vec.tolist())
+                for t in group:
+                    target_dirs[t.parameter.name] = vec_tuple
+            else:
+                # Multiple distinct writers in the same layer (e.g. L31.mlp + L31.self_attn.o_proj)
+                # can have strongly asymmetric projection ratios along u_target; calibrate each
+                # target's orthogonal control direction independently to match its own stored norm.
+                for t in group:
+                    t_vec = _calibrate_layer_direction_for_alpha(
+                        [t], weights, target_norms,
+                        alpha=proposal.alpha, gen=gen, orthogonalize=orthogonalize,
+                    )
+                    if t_vec is None:
+                        failed_layer = True
+                        break
+                    target_dirs[t.parameter.name] = tuple(t_vec.tolist())
+                if failed_layer:
+                    break
         if failed_layer:
             continue
 
@@ -929,7 +956,7 @@ def build_norm_matched_random_direction_control(
             PatchTarget(
                 parameter=target.parameter,
                 layer_idx=target.layer_idx,
-                direction=layer_dirs[target.layer_idx],
+                direction=target_dirs[target.parameter.name],
                 columns=target.columns,
             )
             for target in proposal.targets
