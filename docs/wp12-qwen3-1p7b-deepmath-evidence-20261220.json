@@ -99,5 +99,51 @@
       "ppl_ratio": 1.102586
     },
     "interpretation": "First live end-to-end run on a pure-attention non-Qwen3.5 architecture (Qwen/Qwen3-1.7B, 28L, pure strict BF16). Verified dd6bd6f generation-opened <think> handling and 9f60e8c same-layer sphere Gauss-Newton controls (5.5248 vs 5.5246), and passed WP06 norm-matched causal-control specificity on dev (+12.50 pp vs +3.12 pp ctrl_dir / +0.00 pp ctrl_col). However, DeepMath 5.0..7.0 was near ceiling for Qwen3-1.7B (82.8% diag / 78.1% conf, 0/64 confirmation cap hits), and the high-norm alpha=3.0 edit (||dW||_F=5.52, PPL 1.103x) regressed confirmation (-4.69 pp, p=0.882, caps 0->3, loops 5->15) and clean accuracy (31/32 -> 29/32) -> principled confirmation_no_patch validating the WP07 held-out safety gate."
+  },
+  "qwen3_1p7b_deepmath7_9p5_r2_mlp": {
+    "drive_dir": "llm-loop-fix/qwen3_1p7b_deepmath7_9p5_r2_mlp",
+    "dataset": "zwhe99/DeepMath-103K",
+    "license_id": "MIT",
+    "difficulty_band": [7.0, 9.5],
+    "shard_count": 2,
+    "overall_outcome": "development_no_patch",
+    "repair_acceptance_validated": false,
+    "summary_sha256": "f5f1974c0803a6570f750d4cc1cd1afcdce25e9a125f3bf19646571a1154482a",
+    "selection_artifact_sha256": "52bc2186e702674aa7cc41254758f769add002687e98db690dd8c1c99b653757",
+    "total_gpu_wall_seconds": 1840.6,
+    "peak_vram_mib": 36466.75,
+    "pruned_trial_arms": 9,
+    "pruned_trial_gib": 34.06,
+    "confirmation_split": "untouched",
+    "config": {
+      "target_family": "mlp_only",
+      "top_k_matrices": 2,
+      "top_k_columns": 64,
+      "column_score": "loop_excess",
+      "matrix_score": "all_pos_sum",
+      "alphas": [0.5, 1.0, 1.5],
+      "controls_scope": "selected_only",
+      "max_dev_regression_rate": 0.05
+    },
+    "diag_base": {
+      "accuracy": 0.703125, "correct": 45, "total": 64, "usable": 64,
+      "cap_hits": 0, "repetition_detected": 5,
+      "elapsed_seconds": 485, "tokens_per_second": 1291
+    },
+    "localization_top5": [
+      {"rank": 1, "module": "model.layers.27.mlp.down_proj", "combined_score": 100.34181, "top8_columns": [1340, 1534, 727, 1778, 3443, 5978, 870, 3286]},
+      {"rank": 2, "module": "model.layers.22.mlp.down_proj", "combined_score": 51.0186, "top8_columns": [5850, 4384, 5479, 4064, 1028, 1496, 5066, 4469]},
+      {"rank": 3, "module": "model.layers.21.mlp.down_proj", "combined_score": 44.722, "top8_columns": [1839, 5511, 6065, 4198, 4941, 3167, 464, 5098]},
+      {"rank": 4, "module": "model.layers.19.mlp.down_proj", "combined_score": 38.02628, "top8_columns": [6097, 3765, 907, 1615, 4976, 266, 3274, 2099]},
+      {"rank": 5, "module": "model.layers.18.mlp.down_proj", "combined_score": 36.53371, "top8_columns": [3293, 3350, 950, 4814, 851, 3243, 789, 4557]}
+    ],
+    "cross_band_l27_mlp_shared_columns_with_r1_top8": [1340, 1534, 1778, 3443],
+    "dev_arms": [
+      {"candidate_id": "base", "accuracy": 0.78125, "correct": 25, "total": 32, "usable": 32, "cap_hits": 0, "loops": 6, "ppl_ratio": 1.0, "elapsed_seconds": 332, "tokens_per_second": 1011},
+      {"candidate_id": "targeted_a0p5", "alpha": 0.5, "accuracy": 0.71875, "correct": 23, "rescued": 3, "regressed": 5, "usable": 32, "usable_regressions": 0, "cap_hits": 0, "loops": 6, "ppl_ratio": 1.0022, "stored_delta_frobenius_norm": 0.8081, "eligible": false},
+      {"candidate_id": "targeted_a1", "alpha": 1.0, "accuracy": 0.78125, "correct": 25, "rescued": 5, "regressed": 5, "usable": 32, "usable_regressions": 0, "cap_hits": 0, "loops": 7, "ppl_ratio": 1.0177, "stored_delta_frobenius_norm": 1.6150, "eligible": false},
+      {"candidate_id": "targeted_a1p5", "alpha": 1.5, "accuracy": 0.78125, "correct": 25, "rescued": 3, "regressed": 3, "usable": 32, "usable_regressions": 0, "cap_hits": 0, "loops": 5, "ppl_ratio": 1.0332, "stored_delta_frobenius_norm": 2.4225, "eligible": false}
+    ],
+    "interpretation": "Even on DeepMath 7.0..9.5, pure-attention Qwen3-1.7B achieved 96/96 usable answers with 0/96 cap hits (70.3% diag / 78.1% dev), confirming that severe 32K cap-hit looping is far more prevalent in hybrid-GDN Qwen3.5 (55-59% cap hits on 2B DeepMath 5.0..7.0) than in pure-attention Qwen3 (2/256 total cap hits across R1+R2). Multi-layer mlp_only editing (L27.mlp + L22.mlp, sharing 4/8 L27 cols {1340, 1534, 1778, 3443} with R1) preserved 32/32 usability (0 u_reg) and clean PPL (1.002x..1.033x) across all 3 arms with flat stochastic accuracy (-2/0/0 -> principled development_no_patch)."
   }
 }
