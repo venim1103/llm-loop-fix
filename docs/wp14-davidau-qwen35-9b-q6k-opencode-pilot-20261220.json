@@ -102,9 +102,64 @@
     "episodes_hitting_8192_cap": 2,
     "clean_passing_false_positives_v2_detector": 0
   },
+  "ablation_0k_4task": {
+    "task_ids": ["rate_limiter_token", "cli_arg_splitter", "graph_topo_cycle", "semver_sort"],
+    "seed": 42,
+    "target_context_tokens": 0,
+    "baseline_0k_ctrl_subset_v2": {
+      "repeat_penalty": 1.2,
+      "use_mtp": true,
+      "passed_count": 0,
+      "looping_count": 4,
+      "cap_turns_ge_8000": 8,
+      "xml_tool_call_leak_episodes": 3,
+      "malformed_tool_call_episodes": 2,
+      "total_completion_tokens": 79778,
+      "wall_seconds": 1910.1
+    },
+    "davidau_9b_q6k_agent_0k_rp1p0_mtp": {
+      "drive_dir": "llm-loop-fix/davidau_9b_q6k_agent_0k_rp1p0_mtp",
+      "repeat_penalty": 1.0,
+      "use_mtp": true,
+      "episodes_jsonl_sha256": "9ede2f73a780fff8e1106288819f74fc16e33ae35f7b54cbe6af4735e4c98aea",
+      "summary_json_sha256": "873ee291ca6a624eeeb3bd888600084ae7b96852c484f70896fb8b3741031032",
+      "passed_count": 2,
+      "passed_tasks": ["rate_limiter_token", "graph_topo_cycle"],
+      "looping_count": 1,
+      "looping_tasks": [
+        {"task_id": "cli_arg_splitter", "primary_mode": "failing_bash_retry", "onset_turn": 9, "py_c": true, "note": "buggy split_args caused 15s pytest/bash timeout (exit 124), triggering python3 debug retries; no degenerate token loop"}
+      ],
+      "cap_turns_ge_8000": 0,
+      "xml_tool_call_leak_episodes": 0,
+      "malformed_tool_call_episodes": 0,
+      "total_completion_tokens": 15889,
+      "wall_seconds": 448.4
+    },
+    "davidau_9b_q6k_agent_0k_rp1p2_nomtp": {
+      "drive_dir": "llm-loop-fix/davidau_9b_q6k_agent_0k_rp1p2_nomtp",
+      "repeat_penalty": 1.2,
+      "use_mtp": false,
+      "episodes_jsonl_sha256": "f644cda056eaa75d16f82d252f3142e1874d242c84d1cc73c741213918f2928f",
+      "summary_json_sha256": "54c2c767bd2b749c774b85464f63f792dec85bddb0b0a5a3a620f2341c57818c",
+      "passed_count": 0,
+      "looping_count": 3,
+      "looping_tasks": [
+        {"task_id": "cli_arg_splitter", "primary_mode": "paragraph_repeat", "onset_turn": 1, "py_c": false},
+        {"task_id": "graph_topo_cycle", "primary_mode": "paragraph_repeat", "onset_turn": 6, "py_c": false, "hit_8192_cap": true},
+        {"task_id": "semver_sort", "primary_mode": "paragraph_repeat", "onset_turn": 9, "py_c": false, "hit_8192_cap": true}
+      ],
+      "cap_turns_ge_8000": 2,
+      "xml_tool_call_leak_episodes": 1,
+      "malformed_tool_call_episodes": 2,
+      "total_completion_tokens": 37272,
+      "wall_seconds": 1385.0
+    }
+  },
   "key_conclusions": [
     "All three user-reported OpenCode loop modes (runaway intra-turn repetition inside tool calls up to 8192 tokens, identical tool-call retries, and failing python -c / python3 << retries) plus raw XML tool-call leaks reproduced on NVIDIA L4 under exact opencode-llama-server flags.",
     "The 0K short-context control (~1,250 prompt tokens) looped at least as severely as the 200K run (~185,720 prompt tokens): 6/12 vs 5/12 rescored loops, 4/12 vs 4/12 XML leaks, 2/12 vs 2/12 8192-cap blowups, and 135,869 vs 89,697 generated tokens, proving the failure is not uniquely triggered by 200K context.",
-    "Before attempting WP05/WP13 weight or control-vector edits, a fast 0K ablation isolating repeat_penalty=1.0 (vs 1.2) and USE_MTP=False on the 4 worst tasks is the highest-value next action to separate sampling/template/MTP triggers from weight-space loop circuits."
+    "In the controlled 4-task 0K ablation (seed 42), repeat_penalty=1.2 is the primary cause of the degenerate 8192-cap / malformed-JSON / XML-leak meltdowns: setting repeat_penalty=1.0 (with MTP kept ON) eliminated 100% of 8192-cap turns (8->0), XML leaks (3/4->0/4), malformed tool calls (2/4->0/4), and paragraph/long-span/identical-tool loops (4/4->0/4), cut generated tokens 5.0x (79,778->15,889) and wall time 4.2x (31.8->7.5 min), and raised pytest pass from 0/4 to 2/4 (rate_limiter_token 22.5s, graph_topo_cycle 56.7s); the lone remaining loop (cli_arg_splitter) was a python3 debug retry after its own buggy implementation hung pytest.",
+    "Disabling MTP alone (USE_MTP=False with repeat_penalty=1.2) failed to stop the meltdown (0/4 pass, 3/4 paragraph_repeat loops, 2 8192-cap turns, 2/4 malformed tool calls, 1/4 XML leak, 23.1 min), consistent with the user's observation that loops occur both with and without MTP.",
+    "Next decisive check before any WP05/WP13 weight or control-vector edit: test repeat_penalty=1.0 (MTP ON) at ~200K context (starting with the 5 tasks that looped at 200K, or all 12) to verify whether removing repeat_penalty also resolves long-context loops or exposes residual 200K-specific loops."
   ]
 }
