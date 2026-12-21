@@ -657,6 +657,11 @@ def _serialize_turn_record(
     }
 
 
+def _is_context_overflow_error(err: BaseException) -> bool:
+    msg = str(err).lower()
+    return "exceed_context_size_error" in msg or "exceeds the available context size" in msg
+
+
 def run_single_agent_episode(
     task: AgentCodingTask,
     config: OpenCodeAgentConfig,
@@ -704,13 +709,19 @@ def run_single_agent_episode(
     with WorkspaceSandbox(task.files, bash_timeout_seconds=config.bash_timeout_seconds) as sandbox:
         for turn_idx in range(config.max_turns):
             turn_t0 = time.monotonic()
-            response = chat_client.chat_completion(
-                model=config.model,
-                messages=messages,
-                tools=tools,
-                sampling=config.sampling,
-                cache_prompt=config.cache_prompt,
-            )
+            try:
+                response = chat_client.chat_completion(
+                    model=config.model,
+                    messages=messages,
+                    tools=tools,
+                    sampling=config.sampling,
+                    cache_prompt=config.cache_prompt,
+                )
+            except RuntimeError as err:
+                if turn_idx > 0 and _is_context_overflow_error(err):
+                    stop_reason = "context_overflow"
+                    break
+                raise
             turn_dt = time.monotonic() - turn_t0
 
             content, reasoning, tool_calls, finish_reason, p_tok, c_tok = _parse_chat_completion_turn(

@@ -410,3 +410,62 @@ def test_end_to_end_mock_llama_server_harness_resume_and_trajectory_export(tmp_p
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_run_single_agent_episode_handles_multi_turn_context_overflow() -> None:
+    from llm_loop_fix.agent_harness import run_single_agent_episode
+
+    task = load_agent_suite()[0]
+
+    class _OverflowClient:
+        def __init__(self, fail_on_turn: int) -> None:
+            self.fail_on_turn = fail_on_turn
+            self.calls = 0
+
+        def chat_completion(self, **_kwargs: Any) -> dict[str, Any]:
+            idx = self.calls
+            self.calls += 1
+            if idx == self.fail_on_turn:
+                raise RuntimeError(
+                    'llama-server HTTP 400 on /v1/chat/completions: '
+                    '{"error":{"code":400,"message":"request (213974 tokens) exceeds the available '
+                    'context size (212992 tokens)","type":"exceed_context_size_error"}}'
+                )
+            return {
+                "choices": [
+                    {
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": f"c_{idx}",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "read",
+                                        "arguments": json.dumps({"filePath": task.allowed_edit_files[0]}),
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                ],
+                "usage": {"prompt_tokens": 185000 + idx * 10000, "completion_tokens": 120},
+            }
+
+    cfg = OpenCodeAgentConfig(
+        server_url="http://127.0.0.1:1337",
+        target_context_tokens=0,
+        max_turns=6,
+    )
+
+    # Multi-turn overflow (turn_idx > 0) records partial trajectory cleanly without crashing
+    ep = run_single_agent_episode(task, cfg, client=_OverflowClient(fail_on_turn=2))
+    assert ep["stop_reason"] == "context_overflow"
+    assert ep["turn_count"] == 2
+    assert ep["passed_pytest"] is False
+
+    # Turn-0 overflow still raises so misconfigured prefixes fail loudly
+    with pytest.raises(RuntimeError, match="exceed_context_size_error"):
+        run_single_agent_episode(task, cfg, client=_OverflowClient(fail_on_turn=0))
