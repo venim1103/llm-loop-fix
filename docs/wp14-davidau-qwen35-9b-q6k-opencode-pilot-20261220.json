@@ -155,11 +155,49 @@
       "wall_seconds": 1385.0
     }
   },
+  "verification_200k_5task_rp1p0_mtp": {
+    "task_ids": ["cache_lru_ttl", "template_escaper", "ini_patcher", "graph_topo_cycle", "query_filter_ast"],
+    "seed": 42,
+    "target_context_tokens": 196608,
+    "mean_initial_prompt_tokens": 185723.2,
+    "baseline_200k_r1_subset_v2": {
+      "repeat_penalty": 1.2,
+      "use_mtp": true,
+      "passed_count": 0,
+      "looping_count": 5,
+      "python_oneliner_loop_episodes": 2,
+      "cap_turns_ge_8000": 5,
+      "xml_tool_call_leak_episodes": 2,
+      "malformed_tool_call_episodes": 2,
+      "total_completion_tokens": 73338,
+      "wall_seconds": 4498.9
+    },
+    "davidau_9b_q6k_agent_200k_rp1p0_mtp": {
+      "drive_dir": "llm-loop-fix/davidau_9b_q6k_agent_200k_rp1p0_mtp",
+      "repeat_penalty": 1.0,
+      "use_mtp": true,
+      "episodes_jsonl_sha256": "b1378d33810c2bc5a59c875ddaf3502c6a8fb00f803e1ca19bc20f89b66a7d35",
+      "summary_json_sha256": "7874863c5ee378e82c5a69c9056bf8776fc5d2edbce896bf9b814c1434bbbe4b",
+      "trajectories_jsonl_sha256": "40b368ac295121daa2626a59d97811dd8f722cc1f88a0872af41fadc1809f0c1",
+      "passed_count": 3,
+      "passed_tasks": ["cache_lru_ttl", "graph_topo_cycle", "query_filter_ast"],
+      "looping_count": 1,
+      "looping_tasks": [
+        {"task_id": "template_escaper", "primary_mode": "identical_tool_call", "onset_turn": 12, "py_c": false, "note": "repeated identical edit attempts (oldString == newString) on POSIX single-quote escaping; max turn 552 tokens, no degenerate text/XML/JSON meltdown"}
+      ],
+      "python_oneliner_loop_episodes": 0,
+      "cap_turns_ge_8000": 0,
+      "xml_tool_call_leak_episodes": 0,
+      "malformed_tool_call_episodes": 0,
+      "total_completion_tokens": 19473,
+      "wall_seconds": 1734.3
+    }
+  },
   "key_conclusions": [
     "All three user-reported OpenCode loop modes (runaway intra-turn repetition inside tool calls up to 8192 tokens, identical tool-call retries, and failing python -c / python3 << retries) plus raw XML tool-call leaks reproduced on NVIDIA L4 under exact opencode-llama-server flags.",
     "The 0K short-context control (~1,250 prompt tokens) looped at least as severely as the 200K run (~185,720 prompt tokens): 6/12 vs 5/12 rescored loops, 4/12 vs 4/12 XML leaks, 2/12 vs 2/12 8192-cap blowups, and 135,869 vs 89,697 generated tokens, proving the failure is not uniquely triggered by 200K context.",
-    "In the controlled 4-task 0K ablation (seed 42), repeat_penalty=1.2 is the primary cause of the degenerate 8192-cap / malformed-JSON / XML-leak meltdowns: setting repeat_penalty=1.0 (with MTP kept ON) eliminated 100% of 8192-cap turns (8->0), XML leaks (3/4->0/4), malformed tool calls (2/4->0/4), and paragraph/long-span/identical-tool loops (4/4->0/4), cut generated tokens 5.0x (79,778->15,889) and wall time 4.2x (31.8->7.5 min), and raised pytest pass from 0/4 to 2/4 (rate_limiter_token 22.5s, graph_topo_cycle 56.7s); the lone remaining loop (cli_arg_splitter) was a python3 debug retry after its own buggy implementation hung pytest.",
-    "Disabling MTP alone (USE_MTP=False with repeat_penalty=1.2) failed to stop the meltdown (0/4 pass, 3/4 paragraph_repeat loops, 2 8192-cap turns, 2/4 malformed tool calls, 1/4 XML leak, 23.1 min), consistent with the user's observation that loops occur both with and without MTP.",
-    "Next decisive check before any WP05/WP13 weight or control-vector edit: test repeat_penalty=1.0 (MTP ON) at ~200K context (starting with the 5 tasks that looped at 200K, or all 12) to verify whether removing repeat_penalty also resolves long-context loops or exposes residual 200K-specific loops."
+    "In the controlled 4-task 0K ablation (seed 42), repeat_penalty=1.2 was isolated as the primary cause of the degenerate meltdowns: setting repeat_penalty=1.0 (MTP ON) raised pass 0/4 -> 2/4 and eliminated all 8192-cap turns (8->0), XML leaks (3/4->0/4), malformed calls (2/4->0/4), and degenerate loops (5.0x fewer tokens, 4.2x faster), whereas disabling MTP with repeat_penalty=1.2 still looped 3/4 (0/4 pass, 2 cap turns, 23.1 min).",
+    "At ~186K context on all 5 tasks that looped in the 200K baseline (seed 42), setting repeat_penalty=1.0 (MTP ON) reproduced the exact same cure: pytest pass jumped 0/5 -> 3/5 (cache_lru_ttl 201.9s, graph_topo_cycle 233.4s, query_filter_ast 304.9s), 8192-cap turns dropped 5 -> 0, XML leaks 2/5 -> 0/5, malformed tool calls 2/5 -> 0/5, python -c retry loops 2/5 -> 0/5, generated tokens dropped 3.8x (73,338 -> 19,473), and wall time dropped 2.6x (75.0 -> 28.9 min). The lone remaining flagged task (template_escaper) was an identical edit oldString==newString confusion on POSIX quoting (max turn 552 tokens), not a token-generation meltdown.",
+    "Principled no-weight-edit conclusion for the observed DavidAU Q6_K OpenCode meltdown: the primary fix is removing repeat_penalty=1.2 -> 1.0 in opencode.json (keeping MTP ON). Optional follow-up: full 12-task 200K verification at repeat_penalty=1.0 or live OpenCode testing to check whether any separate long-context weight-space failure remains."
   ]
 }
