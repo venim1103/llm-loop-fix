@@ -1,7 +1,7 @@
 # Design: Evidence-Gated Weight-Space Repair
 
-Status: revised specification, not an implemented or validated pipeline.
-Design revision: 2026-11-06.
+Status: active technical specification and acceptance policy. WP01 exact replay, WP02a bounded pilot, WP05–WP09 automatic BF16 repair + exact-patch export (`Qwen3.5-0.8B` GSM8K, `Qwen3.5-2B` DeepMath-103K), WP10–WP12 multi-model/coding scaling, and WP14 live `llama-server` OpenCode agentic diagnosis (`no-edit` config resolution) are `locally_reproduced`; WP13 quantization-survival Gate G2 / `cvec` evaluation and chunked-prefill probing remain `implemented_unvalidated`; editor-assisted discovery remains conditional/deferred.
+Design revision: 2026-12-21 (core contracts from 2026-11-06 preserved; Section 11 records WP10–WP14 extension contracts).
 Evidence and limitations: [REVIEW.md](REVIEW.md).
 Execution order and acceptance gates: [PLAN.md](PLAN.md).
 
@@ -9,7 +9,7 @@ Execution order and acceptance gates: [PLAN.md](PLAN.md).
 
 Build a reproducible research tool that first replays a published small-model weight edit, then tests whether an automatic, training-free method can discover a useful repair of a demonstrable generation failure. A valid outcome can be no edit. Lower repetition or shorter output alone is not evidence of improved reasoning.
 
-The existing Python modules are initial skeletons. Their names suggest useful ownership boundaries, but their current behavior does not define this specification. Implemented helpers, passing smoke checks, and source-reported research results must never be labeled a completed repair method.
+The Python modules implement the staged CLI and library workflow documented in [README.md](../README.md) and [PLAN.md](PLAN.md); this specification remains the normative contract governing their behavior. Implemented helpers, passing smoke checks, and source-reported research results must never be labeled a completed repair method.
 
 | Track | Question | Evidence required before claiming success |
 | --- | --- | --- |
@@ -325,26 +325,37 @@ The required lifecycle is `baseline -> diagnose -> candidate evidence -> reversi
 
 Terminal outcomes are `patched`, `no_patch`, `insufficient_evidence`, `unsupported_model`, `validation_failed`, and `budget_exhausted`. Reports retain rejected candidates and negative results. `patched` under a research-reproduction profile is not interchangeable with `patched` under the validated-repair profile; the profile/track must accompany the outcome.
 
-| Existing owner | Intended responsibility; currently skeleton behavior |
+| Owner | Technical responsibility |
 | --- | --- |
-| [detector.py](../src/llm_loop_fix/detector.py) | Shared independent health observations and calibrated spans |
-| [probe.py](../src/llm_loop_fix/probe.py) | Explicit adapter use, matched-span collection, bounded statistics |
-| [localize.py](../src/llm_loop_fix/localize.py) | Candidate evidence, signed ranking, stability, abstention |
+| [records.py](../src/llm_loop_fix/records.py), [prepare.py](../src/llm_loop_fix/prepare.py) | Frozen run manifests, `BatchLimits`, streaming JSONL records, and deterministic disjoint benchmark/clean splits |
+| [runner.py](../src/llm_loop_fix/runner.py), [evaluation.py](../src/llm_loop_fix/evaluation.py) | Runtime admission, early-stop resumable generation (`vllm`/`transformers`), pinned math/code grading, and `grade-records` |
+| [detector.py](../src/llm_loop_fix/detector.py) | Shared independent health observations, calibrated spans, and 3-mode agentic loop / XML-leak / malformed-call detection |
+| [moe.py](../src/llm_loop_fix/moe.py), [probe.py](../src/llm_loop_fix/probe.py) | Explicit dense/MoE adapters, CPU-offload & chunked-prefill probing, matched-span collection, bounded statistics |
+| [localize.py](../src/llm_loop_fix/localize.py) | Candidate evidence, signed ranking, optional block-aligned support, post-cast norm-matched controls, abstention |
 | [patch.py](../src/llm_loop_fix/patch.py) | Raw-dtype auditing, validated proposal materialization, exact rollback |
-| [verify.py](../src/llm_loop_fix/verify.py) | Identity-complete pairing, explicit baseline, utility selection, confirmation |
-| [manifest.py](../src/llm_loop_fix/manifest.py) | Versioned typed provenance bound to actual artifact contents |
-| [cli.py](../src/llm_loop_fix/cli.py) | Structured input/profile handling, explicit outcomes, atomic orchestration |
+| [selection.py](../src/llm_loop_fix/selection.py), [verify.py](../src/llm_loop_fix/verify.py) | Identity-complete pairing, explicit baseline, problem-clustered confirmation, preservation gating, transactional trials |
+| [export.py](../src/llm_loop_fix/export.py), [manifest.py](../src/llm_loop_fix/manifest.py) | Strict confirmation-bound provenance, atomic full-checkpoint & compact BF16 exact-patch export/apply |
+| [quant_audit.py](../src/llm_loop_fix/quant_audit.py), [quant_patch.py](../src/llm_loop_fix/quant_patch.py), [quant_eval.py](../src/llm_loop_fix/quant_eval.py), [cvec_export.py](../src/llm_loop_fix/cvec_export.py) | WP13 quantization-survival auditing, surgical GGUF/HF quant patching, zero-trust `llama-server` Gate G2 evaluation, and anti-IDH control-vector export |
+| [agent_tasks.py](../src/llm_loop_fix/agent_tasks.py), [agent_harness.py](../src/llm_loop_fix/agent_harness.py) | WP14 MIT multi-file OpenCode coding-agent benchmark, crash-resumable `llama-server` tool loop, and trajectory export |
+| [cli.py](../src/llm_loop_fix/cli.py) | Structured input/profile handling, explicit outcomes, and staged orchestration (monolithic `run` disabled) |
 | [test_pipeline.py](../tests/test_pipeline.py) | Focused algebra/lifecycle tests; real-architecture integration and empirical gates labeled separately |
 
 Acceptance proceeds through replay, behavior, discovery, export, and expansion
-gates defined in [PLAN.md](PLAN.md). The controlled toy fixture and separate
+gates defined in [PLAN.md](PLAN.md). Offline fixtures and the separate
 [replay utility](../src/llm_loop_fix/replay.py) establish synthetic wiring and
-exact published-artifact parity, not behavioral improvement. Numerical lifecycle,
-recorded verification, and byte-export paths have offline fixtures; these do not
-establish automatic discovery or validated real-model repair. Current package
-status and the next actionable integration belong in [the live queue][live-queue],
+exact published-artifact parity, not empirical behavioral repair. Current
+package status and live evidence receipts belong in [the live queue][live-queue],
 not dated defect lists. Reproduce an alleged remaining bug against current
 owning code/tests before planning its fix. These technical acceptance contracts
 remain in force regardless of implementation status.
+
+## 11. Extension Contracts Beyond Dense BF16 Single-Turn Math (WP10–WP14)
+
+- **Multi-Size, Mixed-Writer, and Sparse MoE Probing (WP10–WP12):** residual-writing projections are explicitly typed (`dense_mlp`, `shared_mlp`, `attn`, `routed_expert` in [moe.py](../src/llm_loop_fix/moe.py)). Sparse MoE models default to always-active `shared_expert` and dense writers unless routed experts are explicitly requested. Same-layer mixed-family norm controls (`self_attn.o_proj` + `mlp.down_proj`) must preserve exact post-cast per-matrix Frobenius norms. Screening may use accelerated backends (`auto_fp8`, early-stop loop abortion), but held-out WP07 confirmation and clean preservation remain strict stored-dtype (`BF16`) evaluations.
+- **Quantization Survival and Zero-Weight-Edit Control Vectors (WP13, `implemented_unvalidated` live):**
+  - *Surgical quantized patching* (`extract-functional-patch`, `apply-gguf-patch`, `apply-hf-quant-patch`) promotes only the 2–4 edited tensors to `Q8_0` (GGUF) or `BF16` (HF FP8) while streaming every untouched tensor (including IQ/TQ/MTP weights) byte-for-byte with fresh-load SHA-256 verification.
+  - *Empirical Gate G2* (`admit-llama-server`, `generate-gguf-records`, `measure-gguf-perplexity`, `confirm-quant-survival`) audits `/health` and `/props` (flagging suspicious publisher chat templates), evaluates frozen manifests via raw `prompt_token_ids`, and requires `>= 95%` BF16 net-gain retention (`p < 0.05`, `0` new tail degenerations, clean PPL ratio `<= 1.03`).
+  - *Runtime control vectors* (`export-cvec`, `verify-cvec`) bind locally generated GGUF / EasySteer+CAST bundles to model/manifest SHA-256 digests and fail closed on untrusted external vectors or structural anomalies.
+- **Multi-Turn Agentic Coding Diagnosis (WP14):** real-world tool-calling loops (intra-turn text/JSON-payload/heredoc repetition, identical no-progress tool calls, failing `bash`/`python -c` retries, XML tool-call leaks, and malformed JSON arguments) must be isolated from decoding/sampling/runtime triggers (`repeat_penalty`, speculative MTP, chat template) via controlled ablations *before* proposing weight or control-vector interventions. Resolving a reproduced failure by fixing a sampling parameter (such as `repeat_penalty=1.2 -> 1.0`) is an accepted `no_patch` outcome under Section 1.
 
 [live-queue]: PLAN.md#4-immediate-implementation-queue

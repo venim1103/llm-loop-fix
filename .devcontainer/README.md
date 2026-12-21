@@ -241,8 +241,8 @@ Run unit tests, live network verification, and lint checks inside the container 
 ```sh
 python .devcontainer/smoke.py --tests
 python .devcontainer/smoke.py --network
-shellcheck .devcontainer/prepare-build.sh
-ruff check src tests .devcontainer/smoke.py
+shellcheck .devcontainer/prepare-build.sh .devcontainer/gpu-ngc/check.sh
+ruff check src tests .devcontainer/smoke.py .devcontainer/gpu-ngc/smoke.py .github/hooks/outcome_checkpoint.py
 ```
 
 The repository-owned Ruff policy selects correctness rules `E4`, `E7`, `E9`, and `F` with a Python 3.10 target. ShellCheck is an OS tool, not part of the pip dev extra. For offline CPU smoke outside a container, set `LLM_LOOP_FIX_DEVICE=cpu`, `HF_HUB_OFFLINE=1`, and `TRANSFORMERS_OFFLINE=1`, plus the four CA environment variables listed above to `/etc/ssl/certs/ca-certificates.crt`.

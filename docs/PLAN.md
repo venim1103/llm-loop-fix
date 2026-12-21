@@ -1,31 +1,31 @@
 # Roadmap and Step-by-Step Execution Guide
 
-Revision: 2026-12-20 (`locally_reproduced` through WP07 + live WP08/WP09 exact-patch
+Revision: 2026-12-21 (`locally_reproduced` through WP07 + live WP08/WP09 exact-patch
 exports on **2 models & 2 open-licensed benchmarks** — **`Qwen/Qwen3.5-0.8B` MIT GSM8K
 R9 (`+25.00 pp`, `p=0.000244`) & R10 (`+18.75 pp`, `p=0.0051`, `257.7 KiB` WP09 patch)**
 and **`Qwen/Qwen3.5-2B` MIT DeepMath-103K R3 (`+18.75 pp`, `p=0.0100`, clean acc `+6.25 pp`,
 PPL `0.9818×`, `513.7 KiB` WP09 patch)** — plus live WP10 speedups/FP8/Sparse MoE
 (`Qwen/Qwen3.6-35B-A3B`, `Qwen/Qwen3.8-27B`), WP11 hard-math (`DeepMath-103K`, `Polaris-53K`,
-`Qwen/Qwen3.5-9B` split MLP+Attn circuit), WP12 custom HF model (`DavidAU/Qwen3.5-9B`) &
+`Qwen/Qwen3.5-4B`/`9B` split MLP+Attn circuit), WP12 custom HF model (`DavidAU/Qwen3.5-9B`) &
 `BigCodeBench v0.1.4` & `Qwen3-1.7B`, and live **WP14 `llama-server` Q6_K OpenCode coding-agent
-pilot (`200K` + `0K`)**; WP13 GGUF/cvec repair and chunked-prefill probing (`231efed`) remain
+root-cause isolation (`repeat_penalty=1.2 -> 1.0`, MTP ON, verified at `0K` & `~186K` — principled
+no-weight-edit resolution)**; WP13 GGUF/cvec repair and chunked-prefill probing (`231efed`) remain
 `implemented_unvalidated`; historical receipts keep their original dates).
 
 **Execution state: WP02a pilot, Step-2 `p50c` clean calibration, WP05–WP07 empirical
 confirmation (`3` `confirmed` passes across `Qwen3.5-0.8B` GSM8K & `Qwen3.5-2B` DeepMath-103K),
 WP08/WP09 live compact BF16 exact-patch exports (`257.7 KiB` & `513.7 KiB`), WP10 speedups +
-Sparse MoE localization, WP11 hard-math benchmarks, WP12 custom-model + BigCodeBench
-pipelines, and WP14 live L4 `llama-server` Q6_K OpenCode baseline (`200K` + `0K`) are
-live-verified on Colab L4/A100 GPUs (monolithic CLI `run` remains disabled;
-agentic long-context BigCodeBench + chunked-prefill probing in `231efed` and WP13 GGUF/cvec
-repair remain `implemented_unvalidated`).**
+Sparse MoE localization, WP11 hard-math benchmarks, WP12 custom-model + BigCodeBench + Qwen3-1.7B
+pipelines, and WP14 live L4 `llama-server` Q6_K OpenCode baseline + `repeat_penalty`/MTP ablations
+are live-verified on Colab L4/A100 GPUs (monolithic CLI `run` remains disabled;
+chunked-prefill probing in `231efed` and WP13 GGUF/cvec repair remain `implemented_unvalidated`).**
 Follow [section 4][live-queue] for the active queue and multi-size scaling ladder.
 Closed hard budgets and historical constraints remain unchanged.
 
-**Current milestone (WP14 OpenCode `llama-server` Q6_K Loop Isolation & WP10–WP13 Generalization active):
-`3` end-to-end WP07 `outcome: confirmed` passes (`0.8B` GSM8K R9/R10 & `2B` DeepMath R3),
-`2` live WP09 compact BF16 exact patches (`257.7 KiB` & `513.7 KiB`), and live WP14 `200K` + `0K`
-OpenCode Q6_K baselines are locally reproduced.**
+**Current milestone (WP14 OpenCode `llama-server` Q6_K root cause isolated; WP13 Gate G2 & WP11
+32L multi-layer mechanisms next): `3` end-to-end WP07 `outcome: confirmed` passes (`0.8B` GSM8K
+R9/R10 & `2B` DeepMath R3), `2` live WP09 compact BF16 exact patches (`257.7 KiB` & `513.7 KiB`),
+and WP14 `0K`/`~186K` `repeat_penalty=1.2 -> 1.0` config-fix verification are locally reproduced.**
 WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K strict-BF16 pilot (`+40.6 pp`),
 WP05 live 32K probing/localization (dense + Sparse MoE + CPU-offloaded 9B), WP06 post-cast
 Frobenius norm-matched causal controls (`7/7` consecutive live passes up to `+40.6/+37.5 pp`),
@@ -33,7 +33,7 @@ WP07 held-out confirmation + clean preservation, and WP08/WP09 confirmation-boun
 checkpoint + compact exact-patch export/apply are complete and live-verified. Machine-readable
 provenance is recorded across all live GPU receipts in `docs/wp02a-*.json`,
 `docs/wp07-*.json`, `docs/wp10-*.json`, `docs/wp11-*.json`, `docs/wp12-*.json`, and
-`docs/wp14-*.json` (see [AGENTS.md](../AGENTS.md#current-state-2026-12-20) and [section 4][live-queue]).
+`docs/wp14-*.json` (see [AGENTS.md](../AGENTS.md#current-state-2026-12-21) and [section 4][live-queue]).
 
 Start with the [live queue][live-queue], [2026-12-04 deep review][deep-review],
 and [AGENTS.md][agent-workflow]. Technical contracts remain in
@@ -299,6 +299,40 @@ Findings: F16, F18. Deferred until WP10 and an explicit scope decision.
 **Checks/output:** independent research protocol and constrained-interface/control evidence, not unconditional new MVP requirements.
 
 **Exit/stop:** no editor-availability assumption, general capability claim, or unbounded new intervention family substitutes for a failed deterministic-discovery gate.
+
+### WP12 - Custom Models, Cross-Architecture & Coding Generalization
+
+Owner: [prepare.py](../src/llm_loop_fix/prepare.py), [evaluation.py](../src/llm_loop_fix/evaluation.py), [probe.py](../src/llm_loop_fix/probe.py), and [moe.py](../src/llm_loop_fix/moe.py).
+
+**Hypothesis:** the discovery pipeline can evaluate custom community merges (`DavidAU/Qwen3.5-9B`), non-Qwen3.5 pure-attention architectures (`Qwen/Qwen3-1.7B`), and isolated Python coding benchmarks (`Apache-2.0 BigCodeBench v0.1.4`, including synthetic long-context prompts) while abstaining honestly when a setting does not loop or rank-1 suppression does not clear confirmation.
+
+1. Support deterministic BigCodeBench (`--benchmark bigcodebench`) and agentic long-context wrappers (`1K–220K`) with isolated `unittest` grading, generation-opened `<think>` handling, and KV-cached chunked-prefill activation probing (`--probe-chunk-size`).
+2. Enforce exact post-cast per-matrix norm controls on mixed-family (`mlp` + `self_attn.o_proj`) 28L/32L circuits and record clean `abstained_at_localization` / `no_patch` outcomes when loop density is too low.
+
+**Exit/stop:** cross-architecture / coding receipts recorded in `docs/wp12-*.json`; chunked-prefill probing (`231efed`) remains `implemented_unvalidated` until a long-context looper triggers localization.
+
+### WP13 - Quantization Survival & Zero-Weight-Edit Control Vectors
+
+Owner: [quant_audit.py](../src/llm_loop_fix/quant_audit.py), [quant_patch.py](../src/llm_loop_fix/quant_patch.py), [quant_eval.py](../src/llm_loop_fix/quant_eval.py), and [cvec_export.py](../src/llm_loop_fix/cvec_export.py).
+
+**Hypothesis:** validated BF16 loop-suppression edits can survive practical GGUF/FP8 deployment either through surgical `Q8_0`/`BF16` tensor promotion of the 2–4 edited weights or through zero-weight-edit runtime control vectors (`control_vector.gguf` / EasySteer+CAST), verified end-to-end on `llama-server`.
+
+1. Audit pre-quantization survival across standard formats and emit `quantization_recipe.json` pinning rules (`audit-quant-survival`).
+2. Extract scale-independent `functional_patch_spec.json` and patch already-quantized GGUF v2/v3 or HF FP8/BF16 checkpoints streaming untouched tensors verbatim (`extract-functional-patch`, `apply-gguf-patch`, `apply-hf-quant-patch`).
+3. Verify zero-trust `llama-server` admission (`/health`, `/props`, embedded template audit), raw-token evaluation, and Empirical Gate G2 (`>= 95%` BF16 net-gain retention, `p < 0.05`, clean PPL `<= 1.03`), plus hash-bound anti-IDH `cvec` bundles (`export-cvec`, `verify-cvec`).
+
+**Exit/stop:** offline-tested (`implemented_unvalidated`); live GPU Gate G2 confirmation on confirmed `0.8B`/`2B` patches remains pending.
+
+### WP14 - OpenCode `llama-server` Multi-Turn Coding-Agent Diagnosis
+
+Owner: [agent_tasks.py](../src/llm_loop_fix/agent_tasks.py), [agent_harness.py](../src/llm_loop_fix/agent_harness.py), [detector.py](../src/llm_loop_fix/detector.py), [run_llama_server_colab.sh](../scripts/run_llama_server_colab.sh), and [colab_l4_gguf_agent_runner.ipynb](../notebooks/colab_l4_gguf_agent_runner.ipynb).
+
+**Hypothesis:** real-world multi-turn coding-agent loops on quantized GGUF models running under `llama-server` + OpenCode can be faithfully reproduced on Colab L4 and decomposed via controlled ablations (`context length`, `repeat_penalty`, `MTP`) before proposing weight or control-vector edits.
+
+1. Run crash-resumable multi-turn `read`/`edit`/`bash` episodes across the MIT 12-task `opencode_pilot_v1` suite with independent 3-mode loop detection (`paragraph_repeat`/`long_span_repeat`, `identical_tool_call`, `failing_bash_retry`), XML-leak / malformed-JSON telemetry, and `pytest` verification.
+2. Isolate decoding/runtime triggers before weight mutation; accept a sampling/configuration fix (`no_patch`) if it eliminates the reproduced meltdown.
+
+**Exit/stop:** pilot root cause isolated (`locally_reproduced` 2026-12-20–21 in [wp14-davidau-qwen35-9b-q6k-opencode-pilot-20261220.json](wp14-davidau-qwen35-9b-q6k-opencode-pilot-20261220.json)): `repeat_penalty=1.2 -> 1.0` (with MTP ON) resolved the observed `0K` and `~186K` meltdowns without weight edits.
 
 ## 4. Immediate Implementation Queue
 
@@ -716,7 +750,10 @@ and [SDK hooks][sdk-hooks].
 | **WP02a (pilot complete): Strict-BF16 vLLM + MIT GSM8K** | Live `admit-runtime` and bounded 16×2 pilot passed (`+40.6 pp`, `13` rescued / `0` regressed; `base` on L4, `wp01_replay` on A100-40GB); opt-in [NGC `26.05-py3` profile][ngc-profile] also passed RTX A3000 Podman smoke (`--expect-existing-container` workaround noted). Full 1,319-item GSM8K reproduction remains optional and separately budgeted. |
 | **WP02b (decoupled): MATH-500** | Blocked on missing explicit dataset card license / upstream competition-problem rights and incidental PRM800K quarantine; does **not** block WP02a or WP05–WP07 math discovery. |
 | **WP02c (decoupled): IFEval** | Blocked on NLTK `punkt_tab` / `langdetect` rights and official checker kwargs normalization; does **not** block WP02a or math discovery. |
-| **WP06–WP09 (complete on `Qwen3.5-0.8B` MIT GSM8K): Discovery, Confirmation & Validated Export** | WP06 passed 7/7 live runs; WP07 Round 9 achieved `outcome: confirmed` (`+25.00 pp`, `p=0.000244`, `+23/-3` usable, `0.9957×` clean PPL, `+6.25 pp` clean acc); WP08/WP09 strict confirmation-bound atomic export & compact exact-patch application implemented and offline-verified (`export.py`, `export-validated`, `apply-validated-patch`, `run_native_gpu.sh`). Next: WP10/WP11 speedups, quantization screening, and MoE generalization. |
+| **WP06–WP09 (complete on `Qwen3.5-0.8B` GSM8K & `Qwen3.5-2B` DeepMath-103K): Discovery, Confirmation & Validated Export** | WP06 passed 7/7 live runs; WP07 achieved `3` `outcome: confirmed` passes (`0.8B` R9 `+25.00 pp`, `p=0.000244`; `0.8B` R10 `+18.75 pp`, `p=0.0051`; `2B` DeepMath R3 `+18.75 pp`, `p=0.0100`, clean acc `+6.25 pp`, PPL `0.9818×`); WP08/WP09 live-exported `2` compact BF16 exact patches (`257.7 KiB` & `513.7 KiB`). |
+| **WP10–WP12 (scaling & cross-architecture mapped): 32L Hybrid, MoE, Coding & Pure-Attention** | Live-verified `Qwen3.6-35B-A3B` Sparse MoE (`shared_expert.down_proj`), `Qwen3.8-27B`, `Qwen3.5-4B`/`9B` + `DavidAU/Qwen3.5-9B` (universal split `L31.mlp + L31.self_attn.o_proj` circuit; `0/12` confirmed with rank-1 2-matrix edits), and pure-attention `Qwen3-1.7B` (WP06 passed, `2/256` cap hits). Chunked-prefill probing (`231efed`) remains `implemented_unvalidated`. |
+| **WP13 (offline-tested, `implemented_unvalidated`): Quantization Survival & `cvec`** | Pure-Python quantization-survival audit, surgical GGUF/HF quant patching, zero-trust `llama-server` Gate G2, and anti-IDH `cvec` bundles offline-tested; live GPU Gate G2 confirmation on confirmed `0.8B`/`2B` patches remains pending. |
+| **WP14 (pilot root cause isolated, `locally_reproduced`): OpenCode `llama-server` Q6_K** | Reproduced all 3 OpenCode loop modes + XML leaks at `0K` and `~186K`; controlled ablations proved `repeat_penalty=1.2 -> 1.0` (with MTP ON) eliminates the meltdowns (`0/4->2/4` at `0K`, `0/5->3/5` at `~186K`, `13->0` 8K-cap turns, `5/9->0/9` XML leaks) — principled **no-weight-edit** config resolution. |
 
 All previous hard limits and closed attempts remain in force, including native
 approaches 369/373/376 (no delayed 376 probe or fourth renamed candidate), the

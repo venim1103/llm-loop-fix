@@ -2,15 +2,15 @@
 
 Research prototype for training-free, gradient-free diagnosis and repair of small-model generation failures, inspired by [Sparks of Weight-Space Programming](https://rikiyat.github.io/blog/weight-space-programming/).
 
-**Status:** automatic training-free weight-space loop repair has been empirically confirmed (`locally_reproduced`, `repair_acceptance_validated: true`) with strict-BF16 held-out `N=32` confirmation, clean-corpus preservation, and live compact BF16 exact-patch exports (`apply-validated-patch`) on **two models and two open-licensed benchmarks**: `Qwen/Qwen3.5-0.8B` on MIT GSM8K (`+25.00 pp`, `p=0.000244`; `+18.75 pp`, `p=0.0051`; `257.7 KiB` patch) and `Qwen/Qwen3.5-2B` on MIT DeepMath-103K (`+18.75 pp`, `p=0.0100`, clean accuracy `+6.25 pp`, clean PPL `0.9818×`; `513.7 KiB` patch). Multi-size dense (`9B`), custom community merges (`DavidAU/Qwen3.5-9B`), Sparse MoE (`Qwen3.6-35B-A3B`), and Python coding (`BigCodeBench v0.1.4`) pipelines are live-verified on Colab L4/A100 GPUs; monolithic CLI `run` remains disabled in favor of the staged, auditable discovery workflow in [docs/PLAN.md](docs/PLAN.md).
+**Status:** automatic training-free weight-space loop repair has been empirically confirmed (`locally_reproduced`, `repair_acceptance_validated: true`) with strict-BF16 held-out `N=32` confirmation, clean-corpus preservation, and live compact BF16 exact-patch exports (`apply-validated-patch`) on **two models and two open-licensed benchmarks**: `Qwen/Qwen3.5-0.8B` on MIT GSM8K (`+25.00 pp`, `p=0.000244`; `+18.75 pp`, `p=0.0051`; `257.7 KiB` patch) and `Qwen/Qwen3.5-2B` on MIT DeepMath-103K (`+18.75 pp`, `p=0.0100`, clean accuracy `+6.25 pp`, clean PPL `0.9818×`; `513.7 KiB` patch). Multi-size dense (`4B`/`9B`/`27B`), custom community merges (`DavidAU/Qwen3.5-9B`), Sparse MoE (`Qwen3.6-35B-A3B`), cross-architecture pure-attention (`Qwen3-1.7B`), Python coding (`BigCodeBench v0.1.4`), and live `llama-server` Q6_K OpenCode multi-turn coding-agent harnesses (`WP14`, where controlled ablations at `0K` and `~186K` isolated `repeat_penalty=1.2 -> 1.0` as a principled **no-weight-edit** fix) are live-verified on Colab L4/A100 GPUs. WP13 quantization-survival/control-vector tooling and chunked-prefill probing remain offline-tested (`implemented_unvalidated`); monolithic CLI `run` remains disabled in favor of the staged, auditable workflow in [docs/PLAN.md](docs/PLAN.md).
 
 ## Project Documents
 
 | Document | Purpose |
 | --- | --- |
 | [docs/REVIEW.md](docs/REVIEW.md) | Dated publication/log analysis (F01–F18), code reviews, and the [2026-12-04 deep project review](docs/REVIEW.md#10-deep-project-and-architecture-review-2026-12-04) (R01–R08) |
-| [docs/DESIGN.md](docs/DESIGN.md) | Revised scope, data/evaluation contracts, numerical invariants, and acceptance policy |
-| [docs/PLAN.md](docs/PLAN.md) | Work packages, dependency map, and [live execution queue](docs/PLAN.md#4-immediate-implementation-queue) (dated Sections 5+ archived verbatim in [docs/PLAN_HISTORY.md](docs/PLAN_HISTORY.md)) |
+| [docs/DESIGN.md](docs/DESIGN.md) | Technical scope, data/evaluation contracts, numerical invariants, and acceptance policy |
+| [docs/PLAN.md](docs/PLAN.md) | Work packages (`WP00`–`WP14`), dependency map, and [live execution queue](docs/PLAN.md#4-immediate-implementation-queue) (dated Sections 5+ archived verbatim in [docs/PLAN_HISTORY.md](docs/PLAN_HISTORY.md)) |
 
 ## Approach
 
@@ -19,7 +19,19 @@ Research prototype for training-free, gradient-free diagnosis and repair of smal
 3. Test whether matched activation contexts and controlled, reversible weight edits can discover a useful repair automatically.
 4. Require usable-answer benefit, independent confirmation, clean-behavior preservation, and rollback-safe verified export. No edit is a valid result.
 
-The publication supports a specific looping-model intervention, not a universal loop direction or a fixed 20-50-forward-pass cost guarantee. Cap hits, repetition, thinking closure, answer correctness, and degeneration are separate observations. LLM-editor integration, broad model support, attention/quantization research, and patch distribution are conditional later work.
+The publication supports a specific looping-model intervention, not a universal loop direction or a fixed 20-50-forward-pass cost guarantee. Cap hits, repetition, thinking closure, answer correctness, and degeneration are separate observations. Compact BF16 exact-patch export/apply (`WP09`) is live-verified for confirmed models; quantization-survival Gate G2 / control-vector evaluation (`WP13`) remains pending live GPU verification, and LLM-editor integration remains conditional later work.
+
+## Key Empirical Findings (`locally_reproduced`)
+
+| Model / Runtime | Benchmark / Setting | Outcome | Key Measured Finding |
+| --- | --- | --- | --- |
+| `Qwen/Qwen3.5-0.8B` (24L hybrid) | MIT GSM8K (strict BF16) | **Confirmed (×2) + WP09 patch** | R9 `+25.00 pp` (`p=0.000244`, clean PPL `0.9957×`); R10 `+18.75 pp` (`p=0.0051`, clean acc `+3.12 pp`); localized `#1 L23/#2 L19.mlp.down_proj`, exported `257.7 KiB` exact BF16 patch (`0.016%` of model) |
+| `Qwen/Qwen3.5-2B` (24L hybrid) | MIT DeepMath-103K (`5.0..7.0`) | **Confirmed + WP09 patch** | R3 `+18.75 pp` (`31.25% -> 50.00%`, `p=0.0100`, clean acc `+6.25 pp`, clean PPL `0.9818×`); identical `#1 L23/#2 L19.mlp.down_proj` circuit, exported `513.7 KiB` exact BF16 patch (`0.013%` of model) |
+| `Qwen/Qwen3.5-4B` & `9B`, `DavidAU/Qwen3.5-9B` (32L hybrid) | DeepMath-103K, Polaris-53K, BigCodeBench v0.1.4 (up to `203K`) | **Scaling boundary (`no_patch`)** | Across 12 live runs, rank-1 2-matrix probing maps a universal split `L31.mlp.down_proj + L31.self_attn.o_proj` circuit (surviving community merges), but rank-1 edits did not clear held-out confirmation (`0/12` vs `3/3` on 24L pure-MLP `0.8B`/`2B`) |
+| `Qwen/Qwen3.6-35B-A3B` (Sparse MoE) & `Qwen/Qwen3.8-27B` | MIT GSM8K | **MoE localization verified / saturated** | First live 256-expert MoE localization mapped always-active late `shared_expert.down_proj` (`L37/L35/L39`, dev `93.75% -> 96.88%`); `27B` scored `95.31%` (`0` cap hits) |
+| `Qwen/Qwen3-1.7B` (28L pure-attention) | MIT DeepMath-103K (`5.0..9.5`) | **WP06 passed / `no_patch`** | Passed norm-matched causal controls (`+12.50 pp` vs `+3.12/+0.00 pp`) on `L27.mlp + L27.self_attn.o_proj`, but pure-attention Qwen3 had almost zero cap hits (`2/256` total) vs hybrid-GDN Qwen3.5 |
+| `DavidAU/Qwen3.5-9B-...-Q6_K.gguf` (`llama-server` + OpenCode) | MIT `opencode_pilot_v1` (`0K` & `~186K`) | **No-weight-edit config fix** | Reproduced all 3 OpenCode loop modes + XML leaks at `0K` (`6/12` loops) and `~186K` (`5/12` loops); controlled ablations proved **`repeat_penalty=1.2`** caused the meltdowns—setting **`repeat_penalty=1.0` (MTP ON)** lifted pass `0/4 -> 2/4` (`0K`) and `0/5 -> 3/5` (`~186K`), cutting 8,192-cap turns `13 -> 0`, XML leaks `5/9 -> 0/9`, and malformed calls `4/9 -> 0/9`, while disabling MTP alone did not cure it |
+
 
 ## Development
 
@@ -58,7 +70,7 @@ Use the canonical run API, immutable `BatchLimits`, and streaming JSONL loaders 
 
 To check independently expected prompt/context snapshots, also supply `--expected-prompt-contexts PROMPTS.json --expected-prompt-contexts-sha256 PROMPTS_SHA256`. The optional regular non-symlink UTF-8 file is a complete JSON mapping such as `{"item-a":[[1,4],true]}`: every run item needs its token IDs and explicit boolean thinking-prefix context. The paired hash pins the exact file bytes, including whitespace; duplicate fields, incomplete mappings and prompt/context drift refuse without a report. This does not authenticate tokenizer execution or change the readonly report schema.
 
-The required external hash binds the caller's expected declaration, not authenticated engine/template/model execution. `no_patch` is conservative recorded-evidence abstention, not proof of healthy reasoning; `insufficient_evidence` does not authorize localization or repair. Empirical calibration and accepted utility remain unverified.
+The required external hash binds the caller's expected declaration, not authenticated engine/template/model execution. `no_patch` is conservative recorded-evidence abstention, not proof of healthy reasoning; `insufficient_evidence` does not authorize localization or repair. Standalone `diagnose-records` does not grade outputs, validate repair utility, or enable export.
 
 ## Recorded Comparison
 
@@ -215,6 +227,22 @@ Applying surgical BF16 weight edits before converting to 3–4-bit block-quantiz
 - **Zero-trust `llama-server` evaluation & Empirical Gate G2 (`admit-llama-server`, `generate-gguf-records`, `measure-gguf-perplexity`, `confirm-quant-survival`):** audits `llama-server` `/health` & `/props` (rejecting suspicious embedded publisher templates), evaluates frozen `--backend llama_server` manifests strictly via raw `prompt_token_ids`, and verifies quantized rescue retention (`>= 95%` of BF16 net gain, `p < 0.05`, `0` new tail degenerations, clean PPL ratio `<= 1.03`, plus optional unpinned ablation).
 - **Block-aligned localization & zero-weight-edit control vectors (`localize-candidates --column-block-size`, `export-cvec`, `verify-cvec`):** aligns selected columns to GGUF/FP8 block boundaries (`32`/`64`/`128`) and exports locally generated, cryptographically hash-bound `control_vector.gguf` (`llama.cpp` / Strata) + `easysteer_cvec.safetensors` / `easysteer_cvec.json` (EasySteer + CAST) bundles guarded by fail-closed anti-IDH supply-chain verification.
 
+### OpenCode `llama-server` Agentic Coding Harness & Findings (WP14)
+
+To reproduce real-world multi-turn coding-agent loops on quantized GGUF checkpoints without requiring a desktop GPU, WP14 adds a pure-Python OpenCode-compatible harness ([agent_harness.py](src/llm_loop_fix/agent_harness.py), [agent_tasks.py](src/llm_loop_fix/agent_tasks.py)), a 3-mode agentic loop detector in [detector.py](src/llm_loop_fix/detector.py) (`paragraph_repeat`/`long_span_repeat`, `identical_tool_call`, `failing_bash_retry` incl. `python -c` / heredoc retries, plus XML tool-call leaks and malformed JSON tool calls), a Colab CUDA `llama-server` launcher ([scripts/run_llama_server_colab.sh](scripts/run_llama_server_colab.sh)), and a turnkey L4 notebook ([notebooks/colab_l4_gguf_agent_runner.ipynb](notebooks/colab_l4_gguf_agent_runner.ipynb)):
+
+```bash
+llm-loop-fix run-opencode-agent \
+	--server-url http://127.0.0.1:1337 \
+	--model coder-local \
+	--target-context-tokens 196608 \
+	--repeat-penalty 1.0 \
+	--output-jsonl .runs/wp14/episodes.jsonl \
+	--summary-out .runs/wp14/summary.json
+```
+
+Live NVIDIA L4 experiments on `DavidAU/Qwen3.5-9B-...-Q6_K.gguf` (`llama-server b1-f8437be`, `q8_0` KV, `208K` context, MIT 12-task `opencode_pilot_v1` suite; receipts in [docs/wp14-davidau-qwen35-9b-q6k-opencode-pilot-20261220.json](docs/wp14-davidau-qwen35-9b-q6k-opencode-pilot-20261220.json)) reproduced all three user-reported loop modes and raw XML tool-call leaks at both `~186K` (`5/12` rescored loops) and `0K` (`6/12` loops). Controlled ablations at `0K` (`n=4`) and `~186K` (`n=5` looping tasks, `seed=42`) established a principled **no-weight-edit** root cause: **`repeat_penalty=1.2`** triggered the runaway 8,192-token / malformed-JSON / XML-leak meltdowns. Setting **`repeat_penalty=1.0` while keeping MTP ON** raised pytest pass `0/4 -> 2/4` (`0K`) and `0/5 -> 3/5` (`~186K`), eliminated 100% of 8,192-cap turns (`13 -> 0`), XML leaks (`5/9 -> 0/9`), and malformed tool calls (`4/9 -> 0/9`), and cut generated tokens `3.8×–5.0×`, whereas disabling MTP with `repeat_penalty=1.2` still looped `3/4` (`0/4` pass).
+
 ## Implementation Owners
 
 The separate [replay utility](src/llm_loop_fix/replay.py) reconstructs the pinned sparse BF16 artifact without inference; [its report](docs/wp01-replay-report.json) establishes tensor parity only. Core pipeline modules and their ownership:
@@ -229,7 +257,7 @@ The separate [replay utility](src/llm_loop_fix/replay.py) reconstructs the pinne
 | [staging.py](src/llm_loop_fix/staging.py) | Hash-pinned model acquisition and idempotent bit-exact WP01 sparse BF16 replay staging (`stage-wp01`) |
 | [report.py](src/llm_loop_fix/report.py) | Self-contained offline HTML + Markdown paired comparison dashboard with inline SVG charts (`render-report`) |
 | [runner.py](src/llm_loop_fix/runner.py) | Runtime admission checks, early-stop loop termination, FP8/BF16 vLLM, and resumable `vllm` / `transformers` generation runner |
-| [detector.py](src/llm_loop_fix/detector.py) | Independent generation-health observations and calibrated spans |
+| [detector.py](src/llm_loop_fix/detector.py) | Independent generation-health observations, calibrated spans, and 3-mode agentic loop / XML-leak / malformed-tool-call detection |
 | [evaluation.py](src/llm_loop_fix/evaluation.py) | Pinned math grading (`math-verify`), isolated Python unittest grading (`BigCodeBench`), and `grade-records` health+grading bridge |
 | [moe.py](src/llm_loop_fix/moe.py) | Pure-Python Sparse MoE & residual-writer taxonomy (`dense_mlp`, `shared_mlp`, `attn`, `routed_expert`), model presets, and dynamic probe budget scaling |
 | [probe.py](src/llm_loop_fix/probe.py) | Explicit dense/MoE model adapters, CPU-offload resolution, chunked-prefill probing, and bounded matched-context statistics |
@@ -242,6 +270,8 @@ The separate [replay utility](src/llm_loop_fix/replay.py) reconstructs the pinne
 | [quant_patch.py](src/llm_loop_fix/quant_patch.py) | Pure-Python WP13 portable `functional_patch_spec.json` extractor and surgical streaming GGUF v2/v3 & HF FP8/BF16 patchers |
 | [quant_eval.py](src/llm_loop_fix/quant_eval.py) | Pure-Python WP13 zero-trust `llama-server` admission/generation/perplexity backend and Empirical Gate G2 confirmation evaluator |
 | [cvec_export.py](src/llm_loop_fix/cvec_export.py) | Pure-Python WP13 zero-weight-edit GGUF + EasySteer/CAST control-vector exporter and fail-closed anti-IDH supply-chain verifier |
+| [agent_tasks.py](src/llm_loop_fix/agent_tasks.py) | Pure-Python WP14 MIT 12-task multi-file coding-agent benchmark (`opencode_pilot_v1`) with synthetic long-context prefix builder |
+| [agent_harness.py](src/llm_loop_fix/agent_harness.py) | Pure-Python WP14 OpenCode-compatible `llama-server` multi-turn tool loop, crash-resumable runner, and localization trajectory exporter |
 | [manifest.py](src/llm_loop_fix/manifest.py) | Strict provenance bound to the actual accepted artifact and hardlinked multi-shard trial materialization |
 | [cli.py](src/llm_loop_fix/cli.py) | Structured profiles/records, explicit outcomes, and atomic orchestration |
 | [test_pipeline.py](tests/test_pipeline.py) | Synthetic numerical/lifecycle checks, distinct from empirical repair evidence |
