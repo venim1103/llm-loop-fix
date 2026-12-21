@@ -1305,7 +1305,7 @@ def main() -> None:
     run_ag.add_argument("--max-tokens", type=int, default=8192, help="Max completion tokens per turn (default: 8192)")
     run_ag.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
     run_ag.add_argument("--bash-timeout-seconds", type=float, default=15.0, help="Per-bash-call timeout (default: 15s)")
-    run_ag.add_argument("--request-timeout-seconds", type=float, default=300.0, help="Per-turn HTTP timeout (default: 300s)")
+    run_ag.add_argument("--request-timeout-seconds", type=float, default=1200.0, help="Per-turn HTTP timeout (default: 1200s)")
     run_ag.add_argument("--output-jsonl", required=True, help="Crash-resumable fsync-checkpointed episode JSONL path")
     run_ag.add_argument("--summary-out", help="Optional atomic JSON summary output path")
     run_ag.add_argument("--markdown-out", help="Optional Markdown summary report output path")

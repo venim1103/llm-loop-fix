@@ -363,6 +363,7 @@ def test_end_to_end_mock_llama_server_harness_resume_and_trajectory_export(tmp_p
             early_stop_on_loop=True,
             loop_config=AgentLoopConfig(),
         )
+        assert cfg.request_timeout_seconds >= 1200.0
         summary = run_opencode_agent_benchmark(
             cfg,
             output_jsonl=out_jsonl,

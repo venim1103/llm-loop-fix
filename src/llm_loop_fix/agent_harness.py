@@ -122,7 +122,7 @@ class OpenCodeAgentConfig:
     max_turns: int = 16
     early_stop_on_loop: bool = True
     bash_timeout_seconds: float = 15.0
-    request_timeout_seconds: float = 300.0
+    request_timeout_seconds: float = 1200.0
     api_key: str = ""
     cache_prompt: bool = True
     use_server_tokenize_for_prefix: bool = True
@@ -578,7 +578,7 @@ class LlamaServerChatClient:
         server_url: str,
         *,
         api_key: str = "",
-        timeout_seconds: float = 300.0,
+        timeout_seconds: float = 1200.0,
     ) -> None:
         self.base_url = _validate_http_url(server_url)
         self.api_key = api_key
