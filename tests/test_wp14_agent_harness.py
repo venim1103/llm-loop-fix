@@ -469,3 +469,120 @@ def test_run_single_agent_episode_handles_multi_turn_context_overflow() -> None:
     # Turn-0 overflow still raises so misconfigured prefixes fail loudly
     with pytest.raises(RuntimeError, match="exceed_context_size_error"):
         run_single_agent_episode(task, cfg, client=_OverflowClient(fail_on_turn=0))
+
+
+def test_detector_catches_tool_payload_counter_and_tight_json_loops_and_heredoc_python() -> None:
+    # 1. Counter-incrementing function block loop inside _raw_invalid_json (like graph_topo_cycle t04)
+    blocks = []
+    for k in range(10, 15):
+        blocks.append(
+            f"def find_cycle_kahn_clean{k}(deps):\\n"
+            f"    all_nodes = set(deps.keys()) | {{d for ds in deps.values() for d in ds}}\\n"
+            f"    if not any(all_nodes):\\n"
+            f"        return None\\n"
+            f"    indegree_remaining = {{}}\\n"
+        )
+    raw_counter_payload = '{"filePath":"depgraph/cycles.py","newString":"' + "\\n\\n".join(blocks)
+    turn_counter = AgentTurnRecord(
+        turn_index=4,
+        tool_calls=(TurnToolCall("edit", {"_raw_invalid_json": raw_counter_payload}, "c4"),),
+    )
+    obs_counter = detect_agent_episode_loop([turn_counter])
+    assert obs_counter.is_looping is True
+    assert obs_counter.primary_mode in ("paragraph_repeat", "long_span_repeat")
+    assert obs_counter.onset_turn_index == 4
+    assert obs_counter.malformed_tool_call_count == 1
+
+    # 2. Tight JSON key oscillation (like rate_limiter_token t03)
+    osc_payload = '{"filePath":"a.py",' + '"replaceAll":false,"replaceAll":true,' * 12
+    turn_osc = AgentTurnRecord(
+        turn_index=3,
+        tool_calls=(TurnToolCall("edit", {"_raw_invalid_json": osc_payload}, "c3"),),
+    )
+    obs_osc = detect_agent_episode_loop([turn_osc])
+    assert obs_osc.is_looping is True
+    assert obs_osc.primary_mode == "long_span_repeat"
+    assert obs_osc.onset_turn_index == 3
+
+    # 3. python3 << 'PYEOF' (without '-') failing retries caught as python one-liner loop
+    heredoc_turns = [
+        AgentTurnRecord(
+            turn_index=i,
+            tool_calls=(
+                TurnToolCall("bash", {"command": f"python3 << 'PYEOF'\nx = {i} + (\nPYEOF"}, f"h{i}"),
+            ),
+            tool_results=(
+                TurnToolResult("bash", f"h{i}", 1, False, "SyntaxError: '(' was never closed", "ws0", "ws0"),
+            ),
+        )
+        for i in range(3)
+    ]
+    obs_heredoc = detect_agent_episode_loop(heredoc_turns)
+    assert obs_heredoc.is_looping is True
+    assert obs_heredoc.primary_mode == "failing_bash_retry"
+    assert obs_heredoc.is_python_oneliner_loop is True
+
+    # 4. Single XML leak increments xml_tool_call_leak_count without false loop flag
+    xml_turn = AgentTurnRecord(
+        turn_index=1,
+        tool_calls=(
+            TurnToolCall("edit", {"filePath": "a.py</parameter></function></tool_call>", "oldString": "a", "newString": "b"}, "x1"),
+        ),
+        tool_results=(TurnToolResult("edit", "x1", 1, False, "Error: file not found", "ws0", "ws0"),),
+    )
+    obs_xml = detect_agent_episode_loop([xml_turn])
+    assert obs_xml.is_looping is False
+    assert obs_xml.xml_tool_call_leak_count == 1
+
+
+def test_run_single_agent_episode_sanitizes_raw_invalid_json_in_history() -> None:
+    from llm_loop_fix.agent_harness import run_single_agent_episode
+
+    task = load_agent_suite()[0]
+    seen_messages: list[list[dict[str, Any]]] = []
+
+    class _MalformedThenStopClient:
+        def chat_completion(self, *, messages: Any, **_kwargs: Any) -> dict[str, Any]:
+            seen_messages.append(json.loads(json.dumps(messages)))
+            if len(seen_messages) == 1:
+                return {
+                    "choices": [
+                        {
+                            "finish_reason": "length",
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "bad_0",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "edit",
+                                            "arguments": '{"filePath":"x.py","newString":"truncated',
+                                        },
+                                    }
+                                ],
+                            },
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 1000, "completion_tokens": 8192},
+                }
+            return {
+                "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "Done"}}],
+                "usage": {"prompt_tokens": 1050, "completion_tokens": 2},
+            }
+
+    cfg = OpenCodeAgentConfig(
+        server_url="http://127.0.0.1:1337",
+        target_context_tokens=0,
+        max_turns=4,
+    )
+    ep = run_single_agent_episode(task, cfg, client=_MalformedThenStopClient())
+    assert ep["turn_count"] == 2
+    assert ep["loop_observation"]["malformed_tool_call_count"] == 1
+    # Episode forensics preserve the raw invalid JSON
+    assert "_raw_invalid_json" in ep["turns"][0]["tool_calls"][0]["arguments"]
+    # Conversation history sent back on turn 1 must NOT contain _raw_invalid_json
+    turn1_payload = json.dumps(seen_messages[1])
+    assert "_raw_invalid_json" not in turn1_payload
+    assert "malformed or truncated JSON" in turn1_payload

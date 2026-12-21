@@ -240,7 +240,7 @@ upstream without routine approval. If the remote advanced, fetch/reconcile
 conservatively and validate affected work; never discard either history or
 force-push. A blocked push does not invalidate local work or authorize expansion.
 
-## Current State (2026-12-16)
+## Current State (2026-12-20)
 
 - **Completed empirical milestones (`locally_reproduced`, `3` WP07 `outcome: confirmed` /
   `repair_acceptance_validated: true` passes across `2` models & `2` benchmarks + `2` live WP09 exact-patch exports: `Qwen/Qwen3.5-0.8B` GSM8K `257.7 KiB` & `Qwen/Qwen3.5-2B` DeepMath `513.7 KiB`;
@@ -262,8 +262,9 @@ force-push. A blocked push does not invalidate local work or authorize expansion
   [wp11-qwen35-9b-deepmath-polaris-evidence-20261215.json][wp11-9b-evidence],
   [wp11-qwen35-2b-deepmath-evidence-20261215.json][wp11-2b-evidence],
   [wp11-qwen35-4b-deepmath-polaris-evidence-20261216.json][wp11-4b-evidence],
-  [wp12-davidau-qwen35-9b-bigcodebench-evidence-20261215.json][wp12-davidau-evidence], and
-  [wp12-qwen3-1p7b-deepmath-evidence-20261220.json][wp12-qwen3-evidence]):**
+  [wp12-davidau-qwen35-9b-bigcodebench-evidence-20261215.json][wp12-davidau-evidence],
+  [wp12-qwen3-1p7b-deepmath-evidence-20261220.json][wp12-qwen3-evidence], and
+  [wp14-davidau-qwen35-9b-q6k-opencode-pilot-20261220.json][wp14-evidence]):**
   - **WP00–WP07 Rounds 1–9 (`Qwen/Qwen3.5-0.8B` MIT GSM8K):** baseline CI/containers, exact WP01 BF16 replay, WP02a pilot (`+40.625 pp`), `7/7` consecutive WP06 norm-matched causal-control passes (R1–R8, up to `+40.62 pp`), `p50c` `v2_greedy_nothink` clean calibration, and **Round 9 FIRST WP07 CONFIRMED PASS** on `NVIDIA L4` (`+25.00 pp`, `p=0.000244`, `+23/-3` usable, `0.9957×` clean PPL, `+6.25 pp` clean acc, `1` raw usable reg; `2.68 h`).
   - **WP07 + WP09 + WP10 Round 10 (`qwen35_0.8b_runs_r10_wp10`, `NVIDIA A100-SXM4-80GB`, `8` arms / `35.5 min` (`2,129 s`), `EARLY_STOP_LOOP=True` + `auto_fp8` W8A16 FP8-Marlin screening with strict-BF16 confirmation & clean preservation) — SECOND CONSECUTIVE WP07 CONFIRMED PASS + FIRST LIVE WP09 EXACT-PATCH EXPORT:**
     - Localized `#1 L23.mlp.down_proj` + `#2 L19.mlp.down_proj` (`64` cols/matrix); selected `targeted_a4` (`alpha=4.0`, dev `+18.75 pp`, `21.88% -> 40.62%`, `+7/-1`, PPL `1.0599×`). `EARLY_STOP_LOOP` aborted `48/50` looping diag rollouts and `24/25` dev base rollouts, cutting dev base time to `170.1 s` (`2.8 min`).
@@ -278,7 +279,8 @@ force-push. A blocked push does not invalidate local work or authorize expansion
     - **`Qwen/Qwen3.8-27B` (`qwen38_27b_runs_r1`):** scored `95.31%` (`61/64`, `0` cap hits) on GSM8K.
     - **`DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP` (`davidau_qwen35_9b_bigcodebench_r1`, `agentic128k_r1`, `agentic200k_r1`, `polaris0_r1`, & `polaris0_r2b`, `A100-40GB`):** BigCodeBench v0.1.4 scored `29.69%` short (`0/64` loops), `28.12%` at `133K` (`13.2 min`, `34.48 GiB`, `0/32` loops), and `25.00%` at `203K` greedy (`19.0 min`, `36.33 GiB`, `0/32` loops) — all `abstained_at_localization`. On Polaris `0/8`, R1 (`2.95 h`) localized identical top-3 matrices & `L31.mlp` cols `{6145, 7488, 4123}` as stock 9B; `targeted_a2` (`α=2.0`) passed dev (`+9.38 pp`) & clean (`0` reg, `1.0202×` PPL) but missed low-loop confirmation (`+1.56 pp`, `p=0.510` -> `confirmation_no_patch`); R2b (`α=3.5..4.5`, `66.3 min` @ `~900 tok/s`, fresh conf excluded) confirmed over-perturbation above `α=3.5` (`‖ΔW‖_F=3.47..4.46`, PPL `1.072×..1.123×`, dev `56.25% -> 31.25%/34.38%/18.75%` -> `development_no_patch`, fresh conf unspent).
     - **`Qwen/Qwen3-1.7B` (`qwen3_1p7b_deepmath_r1` & `r2_mlp`, 28L pure-attention non-Qwen3.5, strict BF16, `A100-40GB`, `dd6bd6f`):** R1 (`5.0..7.0`, `62.5 min`) localized `#1 L27.mlp` + `#2 L27.self_attn.o_proj` and **PASSED WP06 norm-matched controls (`+12.50 pp` vs `+3.12 pp`/`+0.00 pp`, `5.5248` vs `5.5246`)**, but `0/64` conf cap hits (`78.1%`) + high norm (`5.52`) yielded principled `confirmation_no_patch` (`-4.69 pp`, `p=0.882`). R2 (`7.0..9.5`, `mlp_only` `L27.mlp+L22.mlp`, `30.7 min`, `α=0.5..1.5`) still had **`0/96` cap hits (`96/96` usable**, `70.3%` diag / `78.1%` dev, `0` u_reg, PPL `1.002×..1.033×`, flat `-2/0/0` -> `development_no_patch`), highlighting much lower cap-hit looping in pure-attention Qwen3 (`2/256` total) vs. hybrid-GDN Qwen3.5.
-- **Active state:** WP05–WP07 empirical confirmation (`3` `confirmed` passes across 24-layer `Qwen3.5-0.8B` GSM8K & `Qwen3.5-2B` DeepMath), WP08/WP09 live compact exact-patch export (`2` verified patches: `257.7 KiB` & `513.7 KiB`), WP10 speedups + Sparse MoE + multi-model presets, WP11 hard-math benchmarks (`4` `4B` + `8` `9B`/`DavidAU-9B` runs mapping the 32L rank-1 boundary), and WP12 custom-model + BigCodeBench (`short`/`133K`/`203K`) + cross-architecture `Qwen3-1.7B` support are live-verified (`CLI run` remains disabled); chunked-prefill probing (`231efed`) and **WP13 Slices 1–4** (`quant_audit.py`, `quant_patch.py`, `quant_eval.py`, `cvec_export.py`) remain `implemented_unvalidated`. Active next step: live **WP13 Gate G2 GGUF quantization-survival / `cvec` verification** on confirmed `0.8B`/`2B` patches, or harder-tier `Qwen3-1.7B` (`Polaris 0/8`) / multi-layer WP11 mechanism.
+  - **WP14 OpenCode `llama-server` Q6_K Agentic Coding (`davidau_9b_q6k_agent_200k_r1` & `0k_ctrl`, `NVIDIA L4`, `llama-server b1-f8437be`, `opencode_pilot_v1` MIT 12 tasks):** reproduced all 3 real-world OpenCode loop modes + `4/12` XML tool-call leaks at **both** `~186K` (`2/12` pass, `5/12` rescored loops, `89,697` gen tok, `110.8 min`) and `0K` (`~1.25K` tok: `3/12` pass, `6/12` rescored loops, `135,869` gen tok, `59.5 min`; `0` false positives on passing controls), proving the meltdown is **not uniquely triggered by 200K context**.
+- **Active state:** WP05–WP07 (`3` confirmed passes on 24L `0.8B`/`2B`), WP08/WP09 (`2` live exact patches), WP10–WP12 scaling/coding, and **WP14 live `llama-server` Q6_K OpenCode baseline (`200K` + `0K`)** are `locally_reproduced` (`CLI run` remains disabled; chunked-prefill probing `231efed` and WP13 `apply-gguf-patch`/`export-cvec`/Gate G2 remain `implemented_unvalidated`). Active next step (**P1-6**): fast 4-task `0K` ablation (`repeat_penalty=1.0` vs `1.2`, `USE_MTP=False`) to separate sampling/template/MTP triggers from residual weight-space loops before WP05/WP13 patching (or WP13 Gate G2 verification on confirmed `0.8B`/`2B` patches).
   The [advisory pilot][harness-pilot] remains fixture-tested only;
   instruction-level controls still apply.
 - **Decoupled external blockers:** MATH-500 (**WP02b**) and IFEval (**WP02c**)
@@ -317,6 +319,7 @@ force-push. A blocked push does not invalidate local work or authorize expansion
 [wp11-4b-evidence]: docs/wp11-qwen35-4b-deepmath-polaris-evidence-20261216.json
 [wp12-davidau-evidence]: docs/wp12-davidau-qwen35-9b-bigcodebench-evidence-20261215.json
 [wp12-qwen3-evidence]: docs/wp12-qwen3-1p7b-deepmath-evidence-20261220.json
+[wp14-evidence]: docs/wp14-davidau-qwen35-9b-q6k-opencode-pilot-20261220.json
 [harness-pilot]: docs/PLAN.md#outcome-checkpoint-hook-pilot
 [review]: docs/REVIEW.md
 [deep-review]: docs/REVIEW.md#10-deep-project-and-architecture-review-2026-12-04

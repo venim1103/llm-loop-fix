@@ -732,7 +732,9 @@ def run_single_agent_episode(
             max_prompt_tokens = max(max_prompt_tokens, p_tok)
             total_completion_tokens += c_tok
 
-            # Record assistant message in conversation history
+            # Record assistant message in conversation history.
+            # Never echo synthetic `_raw_invalid_json` keys or multi-KB truncated blobs back into
+            # `messages`, which would both bloat context and teach the model a fake parameter name.
             asst_msg: dict[str, Any] = {"role": "assistant", "content": content}
             if tool_calls:
                 asst_msg["tool_calls"] = [
@@ -741,7 +743,11 @@ def run_single_agent_episode(
                         "type": "function",
                         "function": {
                             "name": tc.tool_name,
-                            "arguments": json.dumps(tc.arguments, ensure_ascii=False),
+                            "arguments": (
+                                "{}"
+                                if isinstance(tc.arguments, dict) and "_raw_invalid_json" in tc.arguments
+                                else json.dumps(tc.arguments, ensure_ascii=False)
+                            ),
                         },
                     }
                     for tc in tool_calls
@@ -751,12 +757,28 @@ def run_single_agent_episode(
             # Execute any tool calls and append tool messages
             tool_results: list[TurnToolResult] = []
             for tc in tool_calls:
-                result = sandbox.execute_tool(
-                    tc.tool_name,
-                    tc.arguments,
-                    allowed_tools=allowed_tool_names,
-                    call_id=tc.call_id,
-                )
+                if isinstance(tc.arguments, dict) and "_raw_invalid_json" in tc.arguments:
+                    ws_fp = sandbox.fingerprint()
+                    result = TurnToolResult(
+                        tool_name=tc.tool_name,
+                        call_id=tc.call_id,
+                        exit_code=1,
+                        ok=False,
+                        output=(
+                            "Error: malformed or truncated JSON tool-call arguments "
+                            "(likely hit output token limit or broken syntax). "
+                            "Emit a short, valid tool call."
+                        ),
+                        workspace_fingerprint_before=ws_fp,
+                        workspace_fingerprint_after=ws_fp,
+                    )
+                else:
+                    result = sandbox.execute_tool(
+                        tc.tool_name,
+                        tc.arguments,
+                        allowed_tools=allowed_tool_names,
+                        call_id=tc.call_id,
+                    )
                 tool_results.append(result)
                 messages.append(
                     {
@@ -924,6 +946,8 @@ def summarize_agent_benchmark(jsonl_path: str | Path) -> dict[str, Any]:
 
     looping = 0
     py_oneliner_loops = 0
+    xml_leak_episodes = 0
+    malformed_call_episodes = 0
     mode_counts: dict[str, int] = {
         "paragraph_repeat": 0,
         "long_span_repeat": 0,
@@ -936,6 +960,10 @@ def summarize_agent_benchmark(jsonl_path: str | Path) -> dict[str, Any]:
             looping += 1
         if obs.get("is_python_oneliner_loop"):
             py_oneliner_loops += 1
+        if int(obs.get("xml_tool_call_leak_count") or 0) > 0:
+            xml_leak_episodes += 1
+        if int(obs.get("malformed_tool_call_count") or 0) > 0:
+            malformed_call_episodes += 1
         for mode in obs.get("detected_modes") or ():
             mode_counts[mode] = mode_counts.get(mode, 0) + 1
 
@@ -953,6 +981,8 @@ def summarize_agent_benchmark(jsonl_path: str | Path) -> dict[str, Any]:
                 "primary_mode": obs.get("primary_mode", "clean"),
                 "onset_turn_index": obs.get("onset_turn_index"),
                 "is_python_oneliner_loop": obs.get("is_python_oneliner_loop", False),
+                "xml_tool_call_leak_count": int(obs.get("xml_tool_call_leak_count") or 0),
+                "malformed_tool_call_count": int(obs.get("malformed_tool_call_count") or 0),
                 "turn_count": ep.get("turn_count", 0),
                 "initial_prompt_tokens": ep.get("initial_prompt_tokens", 0),
                 "total_completion_tokens": ep.get("total_completion_tokens", 0),
@@ -981,6 +1011,8 @@ def summarize_agent_benchmark(jsonl_path: str | Path) -> dict[str, Any]:
         "looping_count": looping,
         "loop_rate": round(looping / n, 4),
         "python_oneliner_loop_count": py_oneliner_loops,
+        "xml_tool_call_leak_episodes": xml_leak_episodes,
+        "malformed_tool_call_episodes": malformed_call_episodes,
         "mode_counts": mode_counts,
         "mean_turns": round(sum(e.get("turn_count", 0) for e in episodes) / n, 2),
         "mean_initial_prompt_tokens": round(sum(e.get("initial_prompt_tokens", 0) for e in episodes) / n, 1),
@@ -998,7 +1030,7 @@ def format_agent_benchmark_markdown(summary: Mapping[str, Any]) -> str:
         f"- **Model:** `{summary.get('model')}` | **Tool profile:** `{summary.get('tool_profile')}` | **Target ctx:** `{summary.get('target_context_tokens')}` tok",
         f"- **Overall pytest pass:** `{summary.get('passed_count')}/{summary.get('episode_count')}` (`{100.0 * summary.get('pass_rate', 0.0):.1f}%`)",
         f"- **Bugfix pass:** `{summary.get('bugfix_passed_count', 0)}/{summary.get('bugfix_count', 0)}` | **Clean control pass:** `{summary.get('clean_control_passed_count', 0)}/{summary.get('clean_control_count', 0)}`",
-        f"- **Loop rate:** `{summary.get('looping_count')}/{summary.get('episode_count')}` (`{100.0 * summary.get('loop_rate', 0.0):.1f}%`) | **Python `-c` retry loops:** `{summary.get('python_oneliner_loop_count', 0)}`",
+        f"- **Loop rate:** `{summary.get('looping_count')}/{summary.get('episode_count')}` (`{100.0 * summary.get('loop_rate', 0.0):.1f}%`) | **Python `-c` retry loops:** `{summary.get('python_oneliner_loop_count', 0)}` | **XML leaks:** `{summary.get('xml_tool_call_leak_episodes', 0)}` | **Malformed calls:** `{summary.get('malformed_tool_call_episodes', 0)}`",
         f"- **Mode counts:** `{json.dumps(summary.get('mode_counts', {}), sort_keys=True)}`",
         f"- **Timing:** `{summary.get('total_wall_seconds', 0.0):.1f}s` total | mean `{summary.get('mean_turns', 0.0)}` turns | mean `{summary.get('mean_initial_prompt_tokens', 0.0)}` init prompt tok",
         "",

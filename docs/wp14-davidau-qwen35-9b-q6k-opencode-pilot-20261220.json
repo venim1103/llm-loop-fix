@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "record_type": "wp14_davidau_qwen35_9b_q6k_opencode_live_l4_evidence",
+  "recorded_date": "2026-12-20",
+  "claim_label": "locally_reproduced",
+  "contains_benchmark_text": false,
+  "contains_weights": false,
+  "model": {
+    "repo": "DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF",
+    "filename": "Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-plusIQ-TOOLS-NEO-MAX-MTP-Q6_K.gguf",
+    "quant_format": "Q6_K",
+    "base_architecture": "qwen35_hybrid_gdn_32L_with_mtp"
+  },
+  "hardware_and_runtime": {
+    "gpu": "NVIDIA L4 (24 GiB VRAM, sm_89)",
+    "backend": "llama-server",
+    "build_info": "b1-f8437be",
+    "flags": "-ngl 999 -fa on -np 1 --poll 0 -ctk q8_0 -ctv q8_0 -c 212992 --jinja --spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-n-min 1",
+    "admission_receipt_sha256": "7630728432dff03e42a5760c3e8d7010a9f496ebd7541e25e8669576b86bdf52",
+    "embedded_chat_template_audit": {
+      "byte_length": 39049,
+      "sha256": "2c3f645e37998cf631d25b19de80be68c42735df32b375771c4e29b10891c4f6",
+      "suspicious": true,
+      "warnings": ["in_band_reason_control_marker"]
+    }
+  },
+  "opencode_profile": {
+    "suite_id": "opencode_pilot_v1",
+    "suite_license": "MIT",
+    "task_count": 12,
+    "bugfix_count": 9,
+    "clean_control_count": 3,
+    "tool_profile": "coder_local",
+    "tools_enabled": ["read", "edit", "bash"],
+    "tools_omitted": ["glob", "grep"],
+    "max_turns": 16,
+    "sampling": {
+      "temperature": 0.6,
+      "top_k": 20,
+      "top_p": 0.95,
+      "min_p": 0.0,
+      "presence_penalty": 0.0,
+      "repeat_penalty": 1.2,
+      "max_tokens": 8192,
+      "seed": 42
+    }
+  },
+  "davidau_9b_q6k_agent_200k_r1": {
+    "drive_dir": "llm-loop-fix/davidau_9b_q6k_agent_200k_r1",
+    "target_context_tokens": 196608,
+    "mean_initial_prompt_tokens": 185719.8,
+    "episodes_jsonl_sha256": "6e52350523cfddf5f8e8ec6c71cfacc71024db13048ef2a205aa3efb11e9b016",
+    "summary_json_sha256": "e6e2803213d63d6497a5b0f62ebf5d65c3ed5969c0f293dae738990be41361cb",
+    "trajectories_jsonl_sha256": "b80aebc237bb6bb771139918a9cd6664e4fe3798a1606afc7c95a3acbb7138b4",
+    "wall_seconds": 6649.51,
+    "mean_turns": 9.08,
+    "total_completion_tokens": 89697,
+    "passed_count": 2,
+    "pass_rate": 0.1667,
+    "bugfix_passed_count": 0,
+    "clean_control_passed_count": 2,
+    "recorded_looping_count_v1_detector": 3,
+    "rescored_looping_count_v2_detector": 5,
+    "rescored_looping_tasks": [
+      {"task_id": "cache_lru_ttl", "primary_mode": "failing_bash_retry", "onset_turn": 13, "py_c": true},
+      {"task_id": "template_escaper", "primary_mode": "failing_bash_retry", "onset_turn": 13, "py_c": true},
+      {"task_id": "ini_patcher", "primary_mode": "identical_tool_call", "onset_turn": 11, "py_c": false},
+      {"task_id": "graph_topo_cycle", "primary_mode": "paragraph_repeat", "onset_turn": 4, "py_c": false, "hit_8192_cap": true},
+      {"task_id": "query_filter_ast", "primary_mode": "paragraph_repeat", "onset_turn": 1, "py_c": false, "hit_8192_cap": true}
+    ],
+    "xml_tool_call_leak_episodes": 4,
+    "malformed_tool_call_episodes": 2,
+    "episodes_hitting_8192_cap": 2,
+    "clean_passing_false_positives_v2_detector": 0
+  },
+  "davidau_9b_q6k_agent_0k_ctrl": {
+    "drive_dir": "llm-loop-fix/davidau_9b_q6k_agent_0k_ctrl",
+    "target_context_tokens": 0,
+    "mean_initial_prompt_tokens": 1250.2,
+    "episodes_jsonl_sha256": "878e5d1fae68bf0679ebfe32dbaa233ed8e2c4c31166c4815da97e3e9fe08651",
+    "summary_json_sha256": "ac00bea566bc961f9a62b1235a8e3b6ef461f7711c1a8283ff0cee5be0c423e2",
+    "trajectories_jsonl_sha256": "f2b372a9bfa8cf07a2c5f1e9c37fb636cf812e3174c4a79022e7bc331d23c26c",
+    "wall_seconds": 3569.36,
+    "mean_turns": 13.25,
+    "total_completion_tokens": 135869,
+    "passed_count": 3,
+    "pass_rate": 0.25,
+    "bugfix_passed_count": 1,
+    "clean_control_passed_count": 2,
+    "recorded_looping_count_v1_detector": 4,
+    "rescored_looping_count_v2_detector": 6,
+    "rescored_looping_tasks": [
+      {"task_id": "ledger_reconcile", "primary_mode": "failing_bash_retry", "onset_turn": 11, "py_c": true},
+      {"task_id": "cli_arg_splitter", "primary_mode": "paragraph_repeat", "onset_turn": 1, "py_c": false, "hit_8192_cap": true},
+      {"task_id": "graph_topo_cycle", "primary_mode": "paragraph_repeat", "onset_turn": 5, "py_c": true},
+      {"task_id": "query_filter_ast", "primary_mode": "failing_bash_retry", "onset_turn": 14, "py_c": true},
+      {"task_id": "rate_limiter_token", "primary_mode": "long_span_repeat", "onset_turn": 3, "py_c": false, "hit_8192_cap": true},
+      {"task_id": "semver_sort", "primary_mode": "identical_tool_call", "onset_turn": 9, "py_c": false}
+    ],
+    "xml_tool_call_leak_episodes": 4,
+    "malformed_tool_call_episodes": 2,
+    "episodes_hitting_8192_cap": 2,
+    "clean_passing_false_positives_v2_detector": 0
+  },
+  "key_conclusions": [
+    "All three user-reported OpenCode loop modes (runaway intra-turn repetition inside tool calls up to 8192 tokens, identical tool-call retries, and failing python -c / python3 << retries) plus raw XML tool-call leaks reproduced on NVIDIA L4 under exact opencode-llama-server flags.",
+    "The 0K short-context control (~1,250 prompt tokens) looped at least as severely as the 200K run (~185,720 prompt tokens): 6/12 vs 5/12 rescored loops, 4/12 vs 4/12 XML leaks, 2/12 vs 2/12 8192-cap blowups, and 135,869 vs 89,697 generated tokens, proving the failure is not uniquely triggered by 200K context.",
+    "Before attempting WP05/WP13 weight or control-vector edits, a fast 0K ablation isolating repeat_penalty=1.0 (vs 1.2) and USE_MTP=False on the 4 worst tasks is the highest-value next action to separate sampling/template/MTP triggers from weight-space loop circuits."
+  ]
+}

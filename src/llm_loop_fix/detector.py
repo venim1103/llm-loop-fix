@@ -437,9 +437,14 @@ def detect_loop_onset(
 AGENT_LOOP_SCHEMA = "llm-loop-fix/agent-loop-observation/1"
 
 _PYTHON_ONELINER_RE = re.compile(
-    r"(?:^|[;&|]\s*|\s)(?:python3?|py)\s+(?:-[a-zA-Z]*c\b|-\s*<<)",
+    r"(?:^|[;&|]\s*|\s)(?:python3?|py)\s+(?:-[a-zA-Z]*c\b|(?:-\s*)?<<)",
     re.IGNORECASE,
 )
+_XML_TOOL_LEAK_RE = re.compile(
+    r"</(?:parameter|function|tool_call)>|<tool_call>|<function=|<parameter=",
+    re.IGNORECASE,
+)
+_IDENT_COUNTER_RE = re.compile(r"([a-z_][a-z0-9_]*?)\d+\b")
 _PYTEST_VERIFY_RE = re.compile(
     r"(?:^|[;&|]\s*)(?:python3?\s+-m\s+)?(?:pytest|unittest)\b",
     re.IGNORECASE,
@@ -466,6 +471,8 @@ class AgentLoopConfig:
     min_long_period_words: int = 18
     max_long_period_words: int = 256
     verbatim_long_period_words: int = 48
+    min_tight_period_words: int = 4
+    min_tight_period_repeats: int = 8
     tool_window: int = 8
     min_identical_tool_calls: int = 3
     tool_similarity_threshold: float = 0.90
@@ -483,6 +490,8 @@ class AgentLoopConfig:
             raise ValueError("min_paragraph_repeats must be >= 2")
         if self.min_long_period_words < 4 or self.max_long_period_words < self.min_long_period_words:
             raise ValueError("Invalid long-period word bounds")
+        if self.min_tight_period_words < 2 or self.min_tight_period_repeats < 4:
+            raise ValueError("Invalid tight-period loop bounds")
         if self.tool_window < 2 or self.min_identical_tool_calls < 2 or self.min_failing_bash_retries < 2:
             raise ValueError("Invalid multi-turn tool loop thresholds")
 
@@ -533,6 +542,8 @@ class AgentLoopObservation:
     identical_tool_call_count: int = 0
     failing_bash_retry_count: int = 0
     is_python_oneliner_loop: bool = False
+    xml_tool_call_leak_count: int = 0
+    malformed_tool_call_count: int = 0
     schema_version: str = AGENT_LOOP_SCHEMA
 
     def to_dict(self) -> dict[str, Any]:
@@ -545,6 +556,42 @@ def _normalize_ws(text: str) -> str:
 
 def _word_tokens(text: str) -> list[str]:
     return re.findall(r"[a-z0-9_]+|[^\s\w]", text.lower())
+
+
+def _loop_norm_tokens(text: str) -> list[str]:
+    """Tokenize while collapsing trailing counter digits on identifiers (e.g. clean10 -> clean#)."""
+    raw = _word_tokens(text)
+    return [_IDENT_COUNTER_RE.sub(r"\1#", tok) if tok[0].isalpha() or tok[0] == "_" else tok for tok in raw]
+
+
+def _unescape_payload_newlines(text: str) -> str:
+    if "\\n" in text and "\n" not in text[:512]:
+        return text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
+    return text
+
+
+def _extract_tool_payload_texts(arguments: dict[str, Any]) -> list[str]:
+    payloads: list[str] = []
+    if not isinstance(arguments, dict):
+        return payloads
+    raw_invalid = arguments.get("_raw_invalid_json")
+    if isinstance(raw_invalid, str) and raw_invalid:
+        payloads.append(_unescape_payload_newlines(raw_invalid))
+    for key, val in arguments.items():
+        if key == "_raw_invalid_json":
+            continue
+        if isinstance(val, str) and len(val) >= 160:
+            payloads.append(_unescape_payload_newlines(val))
+    return payloads
+
+
+def _has_xml_tool_call_leak(arguments: dict[str, Any]) -> bool:
+    if not isinstance(arguments, dict):
+        return False
+    for val in arguments.values():
+        if isinstance(val, str) and _XML_TOOL_LEAK_RE.search(val):
+            return True
+    return False
 
 
 def _shingles(tokens: Sequence[str], n: int = 3) -> set[tuple[str, ...]]:
@@ -614,7 +661,7 @@ def detect_intra_turn_paragraph_loop(
     text: str,
     config: AgentLoopConfig = AgentLoopConfig(),
 ) -> tuple[bool, str, int, str]:
-    """Detect paragraph-scale or long-span repetition (>48 tokens) inside one turn.
+    """Detect paragraph-scale, long-span, or tight-oscillation repetition inside one turn.
 
     Returns ``(is_looping, mode, repeat_count, evidence)``.
     """
@@ -627,7 +674,7 @@ def detect_intra_turn_paragraph_loop(
     for para in raw_paragraphs:
         norm = _normalize_ws(para)
         if len(norm) >= config.min_paragraph_chars:
-            norm_paragraphs.append((norm, _shingles(_word_tokens(norm), 3)))
+            norm_paragraphs.append((norm, _shingles(_loop_norm_tokens(norm), 3)))
 
     if len(norm_paragraphs) >= 2:
         # 1a. Consecutive near-identical or verbatim-long paragraphs
@@ -676,18 +723,18 @@ def detect_intra_turn_paragraph_loop(
                     f"repeated paragraph x{matches} within single turn",
                 )
 
-    # 2. Long-span word tandem repeat (catches repeated paragraphs without blank lines)
-    words = _word_tokens(text)
+    # 2. Long-span & tight-oscillation word tandem repeat (catches repeated blocks without
+    # blank lines, counter-incrementing code loops, and tight JSON/XML key oscillations).
+    words = _loop_norm_tokens(text)
     n_words = len(words)
-    if n_words >= config.min_long_period_words * 3:
-        # Index 3-word anchors to find repeated periods quickly in O(n * hits)
+    if n_words >= config.min_tight_period_words * config.min_tight_period_repeats:
         anchor_positions: dict[tuple[str, str, str], list[int]] = {}
         for idx in range(n_words - 2):
             anchor = (words[idx], words[idx + 1], words[idx + 2])
             prev_list = anchor_positions.setdefault(anchor, [])
             for prev_pos in reversed(prev_list[-8:]):
                 period = idx - prev_pos
-                if period < config.min_long_period_words or period > config.max_long_period_words:
+                if period < config.min_tight_period_words or period > config.max_long_period_words:
                     continue
                 if prev_pos + period * 2 > n_words:
                     continue
@@ -700,7 +747,15 @@ def detect_intra_turn_paragraph_loop(
                 while pos + period <= n_words and words[pos : pos + period] == block:
                     repeats += 1
                     pos += period
-                if repeats >= 3 or (repeats >= 2 and period >= config.verbatim_long_period_words):
+                if period < config.min_long_period_words:
+                    if repeats >= config.min_tight_period_repeats and period * repeats >= 48:
+                        return (
+                            True,
+                            "long_span_repeat",
+                            repeats,
+                            f"tight tandem repeat (period={period} words, repeats={repeats})",
+                        )
+                elif repeats >= 3 or (repeats >= 2 and period >= config.verbatim_long_period_words):
                     return (
                         True,
                         "long_span_repeat",
@@ -719,9 +774,10 @@ def detect_agent_episode_loop(
     """Inspect a multi-turn coding-agent episode for all 3 loop failure modes.
 
     Modes:
-    1. ``paragraph_repeat`` / ``long_span_repeat``: intra-turn paragraph or >48-token echo.
+    1. ``paragraph_repeat`` / ``long_span_repeat``: intra-turn paragraph, >48-token, or
+       tool-call payload echo (including counter-incrementing and tight JSON/XML loops).
     2. ``identical_tool_call``: repeated identical/near-identical tool invocations without workspace progress.
-    3. ``failing_bash_retry``: repeated failing bash / ``python -c`` one-liner retries.
+    3. ``failing_bash_retry``: repeated failing bash / ``python -c`` / ``python3 <<`` retries.
     """
     detected_modes: list[str] = []
     evidence: list[str] = []
@@ -730,6 +786,8 @@ def detect_agent_episode_loop(
     max_tool_repeats = 0
     max_bash_retries = 0
     python_oneliner_loop = False
+    xml_leak_count = 0
+    malformed_call_count = 0
 
     # Rolling histories:
     # tool_history entries: (turn_index, tool_name, canonical_args, shingles, ws_before)
@@ -748,18 +806,29 @@ def detect_agent_episode_loop(
     for turn in turns:
         t_idx = turn.turn_index
 
-        # Mode 1: Intra-turn paragraph / long-span repetition (check reasoning + content + combined)
-        for label, chunk in (
-            ("reasoning", turn.reasoning_content),
-            ("assistant", turn.assistant_content),
-        ):
-            if not chunk:
-                continue
+        # Mode 1: Intra-turn paragraph / long-span repetition across reasoning, content, and tool payloads
+        intra_chunks: list[tuple[str, str]] = []
+        if turn.reasoning_content:
+            intra_chunks.append(("reasoning", turn.reasoning_content))
+        if turn.assistant_content:
+            intra_chunks.append(("assistant", turn.assistant_content))
+        for call in turn.tool_calls:
+            for payload in _extract_tool_payload_texts(call.arguments):
+                intra_chunks.append((f"tool:{call.tool_name}", payload))
+
+        for label, chunk in intra_chunks:
             looped, mode, count, detail = detect_intra_turn_paragraph_loop(chunk, config=config)
             if looped:
                 max_para_repeats = max(max_para_repeats, count)
                 _record_mode(mode, t_idx, f"[{label}] {detail}")
                 break
+
+        # Track XML tool-call leaks and malformed JSON tool calls as diagnostics
+        if any(_has_xml_tool_call_leak(call.arguments) for call in turn.tool_calls):
+            xml_leak_count += 1
+        for call in turn.tool_calls:
+            if isinstance(call.arguments, dict) and "_raw_invalid_json" in call.arguments:
+                malformed_call_count += 1
 
         # Map tool results by call_id (fallback positional order)
         results_by_id: dict[str, TurnToolResult] = {
@@ -799,7 +868,7 @@ def detect_agent_episode_loop(
                     f"repeated tool '{call.tool_name}' x{same_tool_matches} without workspace progress",
                 )
 
-            # Mode 3: Failing bash / python -c retry loop
+            # Mode 3: Failing bash / python -c / python3 << retry loop
             if call.tool_name == "bash":
                 command = str(call.arguments.get("command", ""))
                 if _bash_result_failed(command, result):
@@ -853,4 +922,6 @@ def detect_agent_episode_loop(
         identical_tool_call_count=max_tool_repeats,
         failing_bash_retry_count=max_bash_retries,
         is_python_oneliner_loop=python_oneliner_loop,
+        xml_tool_call_leak_count=xml_leak_count,
+        malformed_tool_call_count=malformed_call_count,
     )

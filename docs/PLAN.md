@@ -1,35 +1,39 @@
 # Roadmap and Step-by-Step Execution Guide
 
-Revision: 2026-12-16 (`locally_reproduced` through WP07 + live WP08/WP09 exact-patch
+Revision: 2026-12-20 (`locally_reproduced` through WP07 + live WP08/WP09 exact-patch
 exports on **2 models & 2 open-licensed benchmarks** — **`Qwen/Qwen3.5-0.8B` MIT GSM8K
 R9 (`+25.00 pp`, `p=0.000244`) & R10 (`+18.75 pp`, `p=0.0051`, `257.7 KiB` WP09 patch)**
 and **`Qwen/Qwen3.5-2B` MIT DeepMath-103K R3 (`+18.75 pp`, `p=0.0100`, clean acc `+6.25 pp`,
 PPL `0.9818×`, `513.7 KiB` WP09 patch)** — plus live WP10 speedups/FP8/Sparse MoE
 (`Qwen/Qwen3.6-35B-A3B`, `Qwen/Qwen3.8-27B`), WP11 hard-math (`DeepMath-103K`, `Polaris-53K`,
 `Qwen/Qwen3.5-9B` split MLP+Attn circuit), WP12 custom HF model (`DavidAU/Qwen3.5-9B`) &
-`BigCodeBench v0.1.4`, and offline `implemented_unvalidated` agentic long-context coding +
-chunked-prefill probing (`231efed`); historical receipts keep their original dates).
+`BigCodeBench v0.1.4` & `Qwen3-1.7B`, and live **WP14 `llama-server` Q6_K OpenCode coding-agent
+pilot (`200K` + `0K`)**; WP13 GGUF/cvec repair and chunked-prefill probing (`231efed`) remain
+`implemented_unvalidated`; historical receipts keep their original dates).
 
 **Execution state: WP02a pilot, Step-2 `p50c` clean calibration, WP05–WP07 empirical
 confirmation (`3` `confirmed` passes across `Qwen3.5-0.8B` GSM8K & `Qwen3.5-2B` DeepMath-103K),
 WP08/WP09 live compact BF16 exact-patch exports (`257.7 KiB` & `513.7 KiB`), WP10 speedups +
-Sparse MoE localization, WP11 hard-math benchmarks, and WP12 custom-model + BigCodeBench
-pipelines are live-verified on Colab L4/A100 GPUs (monolithic CLI `run` remains disabled;
-agentic long-context BigCodeBench + chunked-prefill probing in `231efed` is `implemented_unvalidated`).**
+Sparse MoE localization, WP11 hard-math benchmarks, WP12 custom-model + BigCodeBench
+pipelines, and WP14 live L4 `llama-server` Q6_K OpenCode baseline (`200K` + `0K`) are
+live-verified on Colab L4/A100 GPUs (monolithic CLI `run` remains disabled;
+agentic long-context BigCodeBench + chunked-prefill probing in `231efed` and WP13 GGUF/cvec
+repair remain `implemented_unvalidated`).**
 Follow [section 4][live-queue] for the active queue and multi-size scaling ladder.
 Closed hard budgets and historical constraints remain unchanged.
 
-**Current milestone (WP10/WP11/WP12 Multi-Size Scaling Ladder & Domain Generalization active):
-`3` end-to-end WP07 `outcome: confirmed` passes (`0.8B` GSM8K R9/R10 & `2B` DeepMath R3) and
-`2` live WP09 compact BF16 exact patches (`257.7 KiB` & `513.7 KiB`) are locally reproduced.**
+**Current milestone (WP14 OpenCode `llama-server` Q6_K Loop Isolation & WP10–WP13 Generalization active):
+`3` end-to-end WP07 `outcome: confirmed` passes (`0.8B` GSM8K R9/R10 & `2B` DeepMath R3),
+`2` live WP09 compact BF16 exact patches (`257.7 KiB` & `513.7 KiB`), and live WP14 `200K` + `0K`
+OpenCode Q6_K baselines are locally reproduced.**
 WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K strict-BF16 pilot (`+40.6 pp`),
 WP05 live 32K probing/localization (dense + Sparse MoE + CPU-offloaded 9B), WP06 post-cast
 Frobenius norm-matched causal controls (`7/7` consecutive live passes up to `+40.6/+37.5 pp`),
 WP07 held-out confirmation + clean preservation, and WP08/WP09 confirmation-bound validated
 checkpoint + compact exact-patch export/apply are complete and live-verified. Machine-readable
-provenance is recorded across all 17 live GPU receipts in `docs/wp02a-*.json`,
-`docs/wp07-*.json`, `docs/wp10-*.json`, `docs/wp11-*.json`, and `docs/wp12-*.json` (see
-[AGENTS.md](../AGENTS.md#current-state-2026-12-16) and [section 4][live-queue]).
+provenance is recorded across all live GPU receipts in `docs/wp02a-*.json`,
+`docs/wp07-*.json`, `docs/wp10-*.json`, `docs/wp11-*.json`, `docs/wp12-*.json`, and
+`docs/wp14-*.json` (see [AGENTS.md](../AGENTS.md#current-state-2026-12-20) and [section 4][live-queue]).
 
 Start with the [live queue][live-queue], [2026-12-04 deep review][deep-review],
 and [AGENTS.md][agent-workflow]. Technical contracts remain in
@@ -99,6 +103,7 @@ Store local experiment products under the already ignored `.runs/<experiment_id>
 | WP11 | **Active (`MIT DeepMath-103K` & `Apache-2.0 Polaris-Dataset-53K`):** `Qwen3.5-2B` DeepMath R3 `confirmed` (`+18.75 pp`, `513.7 KiB` patch); `Qwen3.5-4B` (`DeepMath 6.5..9.0` R1 + `Polaris 0/8` R1 `mlp_only`, both `development_no_patch`) and `Qwen3.5-9B` (`Polaris 0/8`) both map a split 32-layer `L31.mlp + L31.self_attn.o_proj` circuit | WP10 | Live validation of gentle-alpha hybrid 4B/9B circuits or WP12 agentic long-context coding |
 | WP12 | **Active (custom HF models & `Apache-2.0 BigCodeBench v0.1.4`):** `DavidAU/Qwen3.5-9B` verified on short (`0/64` loops), `133K` (`0/32` loops), and `203K` greedy (`0/32` loops, OOM-free on A100-40GB) BigCodeBench (all `abstained_at_localization`) and Polaris `0/8` (identical 9B circuit survived merge; `confirmation_no_patch` at `α=2.0`); chunked-prefill probing (`231efed`) remains `implemented_unvalidated` until a long-context looper triggers localization | WP10, WP11 | Live validation on a long-context looping benchmark or quantized GGUF runtime |
 | WP13 | **Slices 1–4 offline-tested (`implemented_unvalidated`):** Slice 1 quantization-survival auditor (`quant_audit.py`, `quantization_recipe.json`, `audit-quant-survival`); Slice 2 portable `functional_patch_spec.json` + pure-Python surgical GGUF v2/v3 (`Q4_0`/`Q4_1`/`Q4_K`/`Q6_K`/`Q8_0`/`BF16` -> `Q8_0` auto-promotion, verbatim IQ/TQ streaming) and HF FP8/BF16 patchers (`quant_patch.py`, `extract-functional-patch`, `apply-gguf-patch`, `apply-hf-quant-patch`); Slice 3 zero-trust `llama-server` GGUF backend (`admit-llama-server`, `generate-gguf-records`, `measure-gguf-perplexity`) + Empirical Gate G2 confirmation (`quant_eval.py`, `confirm-quant-survival`); Slice 4 zero-weight-edit GGUF + EasySteer/CAST runtime control vector export with anti-IDH supply-chain verification (`cvec_export.py`, `export-cvec`, `verify-cvec`) + opt-in block-aligned column selection (`--column-block-size`) | WP08/WP09 | Live GPU Gate G2 GGUF quantization-survival confirmation & runtime control-vector evaluation |
+| WP14 | **Active (`locally_reproduced` live L4 `llama-server` Q6_K pilot, 2026-12-20):** OpenCode-faithful multi-turn coding harness (`agent_harness.py`, `agent_tasks.py`, `detector.py`, `run_llama_server_colab.sh`, `colab_l4_gguf_agent_runner.ipynb`) reproduced all 3 agentic loop modes + XML tool-call leaks on `DavidAU/Qwen3.5-9B-...-Q6_K.gguf` at both `~186K` (`2/12` pass, `5/12` rescored loops, `4/12` XML leaks) and `0K` (`~1.25K` tok: `3/12` pass, `6/12` rescored loops, `4/12` XML leaks, `135,869` gen tokens) | WP13 (`llama-server` admission / GGUF / `cvec`) | Fast `0K` ablation (`repeat_penalty=1.0`, `USE_MTP=False`) separating sampling/MTP/template causes from weight-space circuits before WP05/WP13 repair |
 
 Record definitions from WP02a can be established before full benchmarks finish, allowing WP03/WP04 groundwork without claiming empirical success. Decoupling WP02a (MIT GSM8K via NGC vLLM + locked CPU grading) from WP02b (MATH-500) and WP02c (IFEval) prevents unrelated third-party licensing questions from stalling real-model behavioral evidence. The practical sequence is WP00 -> WP01 -> WP02a (scale caps + NGC runner/admission + MIT GSM8K pilot/reproduction) -> WP05/WP06/WP07 (unification, norm-matched controls, causal discovery, confirmation on MIT train splits + clean corpus) -> WP08, with WP02b/c proceeding independently if rights are cleared.
 
@@ -617,6 +622,10 @@ relaxing frozen acceptance thresholds without explicit user direction):
 - **R1 (`5.0..7.0`, `qwen3_1p7b_deepmath_r1`, `A100-SXM4-40GB`, `62.5 min`, `34.06 GiB` pruned, `summary_sha256=77a0bba2...`):** live-verified generation-opened `<think>` handling (`dd6bd6f`) and same-layer sphere Gauss-Newton controls (`9f60e8c`: `5.5248` vs `5.5246`) on a non-Qwen3.5 pure-attention architecture. Localized `#1 L27.mlp.down_proj` (`187.49`) + `#2 L27.self_attn.o_proj` (`66.65`), selected `targeted_a3` (`α=3.0`, `+12.50 pp` dev `75.0% -> 87.5%`), and **PASSED WP06 norm-matched causal-control specificity (`targeted_outperforms_controls`: `+12.50 pp` vs `+3.12 pp` `ctrl_dir_a3` and `+0.00 pp` `ctrl_col_a3`)**. On held-out confirmation (`0fa7f07e...`, `N=64`, now SPENT), `DeepMath 5.0..7.0` had `0/64` baseline cap hits (`78.12%` base, `64/64` usable), and high-norm `α=3.0` (`‖ΔW‖_F=5.52`, PPL `1.1026×`) regressed confirmation (`73.44%`, `-4.69 pp`, `p=0.882`, caps `0->3`, loops `5->15`) and clean accuracy (`31/32 -> 29/32`, `0` u_reg) -> principled **`confirmation_no_patch`**.
 - **R2 Multi-Layer `mlp_only` (`7.0..9.5`, `qwen3_1p7b_deepmath7_9p5_r2_mlp`, `A100-SXM4-40GB`, `30.7 min`, `9` arms / `34.06 GiB` pruned, `summary_sha256=f5f1974c...`):** even on `7.0..9.5`, pure-attention `Qwen3-1.7B` had **`0/96` cap hits (`96/96` usable**, `70.3%` diag / `78.1%` dev, only `5` diag / `6` dev loops) — demonstrating far greater loop resistance than hybrid-GDN `Qwen3.5-2B` (`55%–59%` cap hits on `5.0..7.0`). Localized multi-layer `#1 L27.mlp` (`100.3`, sharing `4/8` cols `{1340, 1534, 1778, 3443}` with R1) + `#2 L22.mlp` (`51.0`); `α=0.5, 1.0, 1.5` preserved `32/32` usability (`0` u_reg) and clean PPL (`1.002×..1.033×`) with flat stochastic accuracy (`-2/0/0`) -> principled **`development_no_patch`** (confirmation holdout untouched).
 
+**Live WP14 OpenCode `llama-server` Q6_K Agentic Coding Pilot (`DavidAU/Qwen3.5-9B-...-Q6_K.gguf`, `NVIDIA L4`, `llama-server b1-f8437be`, `q8_0` KV, `MTP` on, `coder_local` + `repeat_penalty=1.2`, `locally_reproduced` 2026-12-20; provenance in [wp14-davidau-qwen35-9b-q6k-opencode-pilot-20261220.json](wp14-davidau-qwen35-9b-q6k-opencode-pilot-20261220.json)):**
+- **`200K` run (`davidau_9b_q6k_agent_200k_r1`, mean `185,720` init prompt tok, `6,649.5s` / `110.8 min`, `89,697` gen tok, `summary_sha256=e6e28032...`):** overall pytest **`2/12` (`16.7%`)** (`0/9` bugfix, `2/3` clean controls: `csv_dialect_norm` & `retry_backoff` PASS). Reproduced all 3 real-world loop modes (`3/12` v1 detector -> **`5/12` rescored with v2 tool-payload/heredoc detector**, `0` false positives on passing controls): `graph_topo_cycle` (`find_cycle_kahn_clean10..83`, `8,192`-tok cap ×2 -> `context_overflow`), `query_filter_ast` (`8,192`-tok heredoc loop ×3), `cache_lru_ttl` & `template_escaper` (failing `python -c` / `python3 <<` retries), `ini_patcher` (`identical_tool_call`), plus `4/12` XML tool-call leaks (`</parameter></function></tool_call>`).
+- **`0K` short-context control (`davidau_9b_q6k_agent_0k_ctrl`, mean `1,250` init prompt tok, `3,569.4s` / `59.5 min`, `135,869` gen tok, `summary_sha256=ac00bea5...`):** overall pytest **`3/12` (`25.0%`)** (`1/9` bugfix, `2/3` clean controls) with **even more** loops (`4/12` v1 -> **`6/12` rescored**, `0` false positives on passing controls), `4/12` XML leaks, and `2/12` `8,192`-tok cap blowups (incl. `rate_limiter_token` t03 `"replaceAll":false,"replaceAll":true` ×316 and HTML gibberish). Proves the failure is **not uniquely caused by 200K context**, enabling fast `0K` ablation of `repeat_penalty=1.0` and `USE_MTP=False` before any WP05/WP13 weight or `cvec` intervention.
+
 | Priority | Slice | Specific gap & owning code | Observable evidence to advance |
 | --- | --- | --- | --- |
 | **P0-1** | **Scale batch, token, and file envelopes (R01)** — *merged, CI & live L4 verified* | `BatchLimits` (widened to `max_model_len * 192` after live 32K JSON-escaped record >1 MiB), strict ASCII newline JSONL splitting (`e4cb760`), streaming JSONL, incremental SHA-256 diagnosis, `--envelope {strict,profile}`, and `--allow-gsm8k-projection-bridge` verified on live L4 32K runs. | Done. |
@@ -627,6 +636,7 @@ relaxing frozen acceptance thresholds without explicit user direction):
 | **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *COMPLETE (`3` `confirmed` passes across 2 models & 2 benchmarks)* | `Qwen/Qwen3.5-0.8B` GSM8K R9 (`+25.00 pp`, `p=0.000244`) & R10 (`+18.75 pp`, `p=0.0051`) + **`Qwen/Qwen3.5-2B` DeepMath R3 (`+18.75 pp`, `p=0.0100`, clean acc `+6.25 pp`, PPL `0.9818×`)** all achieved `outcome: confirmed` on fresh disjoint `N=32` strict-BF16 holdouts. | Done (`repair_acceptance_validated: true` across 2 models & 2 benchmarks). |
 | **P1-4** | **WP08 / WP09 strict provenance & atomic validated export** — *LIVE VERIFIED (2 live patches exported: 0.8B & 2B)* | Auto-exported & Drive-synced live BF16 `patch_slices.safetensors` for `Qwen3.5-0.8B` (`257.7 KiB`, `d1f01e22...`) and **`Qwen3.5-2B` (`513.7 KiB`, `396bdb5e...`, `0.013%` of model)**. | Done (offline + 2 live GPU exports verified). |
 | **P1-5** | **WP10 / WP11 / WP12 / WP13 scaling boundary & quantization survival** — *24L (`0.8B`/`2B`) CONFIRMED; 32L (`4B`/`9B`) rank-1 boundary mapped; next: WP13 Gate G2 GGUF confirmation or multi-layer 32L mechanism* | Across `12` live `4B`/`9B` runs, rank-1 2-matrix suppression consistently localizes the universal same-layer `L31.mlp + L31.self_attn.o_proj` circuit (`0/12` confirmed vs. `3/3` confirmed on 24L two-layer pure-MLP `0.8B`/`2B`). Next: live WP13 Gate G2 GGUF quantization-survival / `cvec` verification on confirmed `0.8B`/`2B` patches, or new multi-layer/per-family WP11 mechanism for 32L models. | Live WP13 Gate G2 confirmation receipt or WP11 multi-layer mechanism test. |
+| **P1-6** | **WP14 OpenCode `llama-server` Q6_K coding-agent loops (ACTIVE)** — *`200K` & `0K` baselines `locally_reproduced` (2026-12-20); detector v2 + history sanitization merged* | `DavidAU/Qwen3.5-9B-...-Q6_K.gguf` loops severely at both `~186K` (`5/12` rescored) and `0K` (`6/12` rescored) under `opencode.json` (`repeat_penalty=1.2`, `MTP` on). Next: fast 4-task `0K` ablation (`rate_limiter_token`, `cli_arg_splitter`, `graph_topo_cycle`, `semver_sort`) testing `repeat_penalty=1.0` and `USE_MTP=False` before any WP05/WP13 weight or `cvec` intervention. | Measured 4-task `0K` ablation receipt separating sampling/MTP effects from residual weight-space loops. |
 | **P2** | **Legacy manifest invariants & maintenance (R07, R08)** — *merged & CI-verified* | Hardened `validate_edit_manifest` and `docs/PLAN_HISTORY.md` archive merged to `main`. | Done offline (green GitHub Actions `pytest`). |
 
 **Recent completed offline increments (retained):**
