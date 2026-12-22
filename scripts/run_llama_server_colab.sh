@@ -23,6 +23,7 @@ CONTROL_VECTOR_PATH="${CONTROL_VECTOR_PATH:-}"
 CONTROL_VECTOR_SCALE="${CONTROL_VECTOR_SCALE:-1.0}"
 LLAMA_LOG="${LLAMA_LOG:-/content/llama_server.log}"
 LLAMA_PID_FILE="${LLAMA_PID_FILE:-/content/llama_server.pid}"
+SERVER_TIMEOUT="${SERVER_TIMEOUT:-1200}"
 
 detect_cuda_arch() {
     if command -v nvidia-smi >/dev/null 2>&1; then
@@ -115,6 +116,7 @@ start_llama_server() {
         -np 1
         -fa on
         --jinja
+        --timeout "$SERVER_TIMEOUT"
     )
 
     if [[ "$USE_MTP" == "1" ]]; then

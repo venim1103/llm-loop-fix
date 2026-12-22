@@ -34,6 +34,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import time
 from typing import Any, Callable, Literal, Mapping, Sequence
 import urllib.error
@@ -435,8 +436,10 @@ def run_resumable_llama_server_generation(
     backend_version: str,
     telemetry_path: str | Path | None = None,
     limits: BatchLimits | None = None,
-    timeout_seconds: float = 120.0,
+    timeout_seconds: float = 1200.0,
     http_opener: Callable[..., Any] | None = None,
+    emit_progress: bool = True,
+    progress_stream: Any | None = None,
 ) -> ResumableGenerationSummary:
     """Execute crash-resumable GGUF generation over raw prompt_token_ids via llama-server /completion."""
     if type(run_identity) is not EvaluationRunIdentity:
@@ -451,6 +454,8 @@ def run_resumable_llama_server_generation(
         )
     if type(candidate_id) is not str or not candidate_id.strip() or len(candidate_id.encode("utf-8")) > 256:
         raise ValueError("candidate_id must be nonempty and at most 256 UTF-8 bytes")
+    if type(emit_progress) is not bool:
+        raise ValueError("emit_progress must be a bool")
 
     base_url = _validate_server_url(server_url)
     effective_limits = BatchLimits.for_run(run_identity) if limits is None else limits
@@ -515,98 +520,161 @@ def run_resumable_llama_server_generation(
         }
         _write_atomic_json(telem_path, payload)
 
+    def _write_progress(message: str) -> None:
+        if not emit_progress:
+            return
+        target = sys.stderr if progress_stream is None else progress_stream
+        try:
+            target.write(f"[generate-gguf-records] {message}\n")
+            target.flush()
+        except OSError:
+            pass
+
+    if completed_items:
+        _write_progress(
+            f"resume candidate={candidate_id} "
+            f"completed={len(completed_items)}/{len(ordered_items)} "
+            f"remaining={len(pending_items)}"
+        )
+
     if pending_items:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         open_flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
-        for item in pending_items:
-            prompt_ids, thinking_open = contexts[item.item_id]
-            request_id = f"{run_identity.sha256[:12]}:{candidate_id}:{item.item_id}"
-            item_records: list[GenerationRecord] = []
-            item_lines: list[bytes] = []
-
-            for sample_idx in range(profile.samples_per_item):
-                sample_seed = (profile.sampling_seed + sample_idx) & 0x7FFFFFFF
-                req_payload: dict[str, Any] = {
-                    "prompt": list(prompt_ids),
-                    "n_predict": int(profile.max_new_tokens),
-                    "temperature": 0.0 if is_greedy else float(profile.temperature),
-                    "top_p": 1.0 if is_greedy else float(profile.top_p),
-                    "top_k": 1 if is_greedy else int(profile.top_k),
-                    "presence_penalty": float(profile.presence_penalty),
-                    "seed": int(sample_seed),
-                    "return_tokens": True,
-                    "cache_prompt": False,
-                }
-                if profile.stop_sequences:
-                    req_payload["stop"] = list(profile.stop_sequences)
-
-                resp = _http_json_request(
-                    f"{base_url}/completion",
-                    method="POST",
-                    payload=req_payload,
-                    timeout_seconds=timeout_seconds,
-                    http_opener=http_opener,
-                )
-                gen_tokens, text, finish_reason, backend_finish_reason, backend_stop_reason = (
-                    _extract_llama_server_completion(
-                        resp,
-                        max_new_tokens=profile.max_new_tokens,
-                        eos_token_ids=profile.eos_token_ids,
-                        stop_sequences=profile.stop_sequences,
-                    )
-                )
-                record = GenerationRecord(
-                    run_identity.sha256,
-                    candidate_id,
-                    profile.sha256,
-                    SampleKey(item.item_id, sample_idx, profile.sampling_seed),
-                    len(prompt_ids),
-                    gen_tokens,
-                    text,
-                    finish_reason,
-                    thinking_open_from_prompt=thinking_open,
-                    prompt_token_ids=prompt_ids,
-                    backend_request_id=request_id,
-                    backend_finish_reason=backend_finish_reason,
-                    backend_stop_reason=backend_stop_reason,
-                )
-                run_identity.validate_generation(item, record)
-                encoded = (record_to_json(record) + "\n").encode("utf-8")
-                if len(encoded) - 1 > effective_limits.max_line_bytes:
-                    raise ValueError(
-                        f"Serialized generation record ({len(encoded) - 1} bytes) exceeds "
-                        f"BatchLimits.max_line_bytes ({effective_limits.max_line_bytes} bytes)"
-                    )
-                item_records.append(record)
-                item_lines.append(encoded)
-
-            fd = os.open(os.fspath(output_path), open_flags, 0o644)
+        total_items = len(ordered_items)
+        for item_offset, item in enumerate(pending_items, start=1):
+            global_idx = len(completed_items) + item_offset
+            current_sample = 0
             try:
-                if not stat.S_ISREG(os.fstat(fd).st_mode):
-                    raise ValueError("Output JSONL path must be a regular non-symlink file")
-                stream = os.fdopen(fd, "wb")
-            except BaseException:
-                os.close(fd)
-                raise
-            with stream:
-                for line in item_lines:
-                    stream.write(line)
-                stream.flush()
-                os.fsync(stream.fileno())
+                prompt_ids, thinking_open = contexts[item.item_id]
+                request_id = f"{run_identity.sha256[:12]}:{candidate_id}:{item.item_id}"
+                item_records: list[GenerationRecord] = []
+                item_lines: list[bytes] = []
 
-            newly_generated_items += 1
-            total_records += len(item_records)
-            for rec in item_records:
-                cap_hits += int(rec.finish_reason == "length")
-                total_prompt_tokens += rec.prompt_tokens
-                gen_len = len(rec.generated_token_ids)
-                total_generated_tokens += gen_len
-                newly_generated_tokens += gen_len
-            emit_telemetry("in_progress")
+                for sample_idx in range(profile.samples_per_item):
+                    current_sample = sample_idx + 1
+                    sample_started = time.monotonic()
+                    sample_seed = (profile.sampling_seed + sample_idx) & 0x7FFFFFFF
+                    req_payload: dict[str, Any] = {
+                        "prompt": list(prompt_ids),
+                        "n_predict": int(profile.max_new_tokens),
+                        "temperature": 0.0 if is_greedy else float(profile.temperature),
+                        "top_p": 1.0 if is_greedy else float(profile.top_p),
+                        "top_k": 1 if is_greedy else int(profile.top_k),
+                        "presence_penalty": float(profile.presence_penalty),
+                        "seed": int(sample_seed),
+                        "return_tokens": True,
+                        "cache_prompt": False,
+                    }
+                    if profile.stop_sequences:
+                        req_payload["stop"] = list(profile.stop_sequences)
+
+                    resp = _http_json_request(
+                        f"{base_url}/completion",
+                        method="POST",
+                        payload=req_payload,
+                        timeout_seconds=timeout_seconds,
+                        http_opener=http_opener,
+                    )
+                    gen_tokens, text, finish_reason, backend_finish_reason, backend_stop_reason = (
+                        _extract_llama_server_completion(
+                            resp,
+                            max_new_tokens=profile.max_new_tokens,
+                            eos_token_ids=profile.eos_token_ids,
+                            stop_sequences=profile.stop_sequences,
+                        )
+                    )
+                    record = GenerationRecord(
+                        run_identity.sha256,
+                        candidate_id,
+                        profile.sha256,
+                        SampleKey(item.item_id, sample_idx, profile.sampling_seed),
+                        len(prompt_ids),
+                        gen_tokens,
+                        text,
+                        finish_reason,
+                        thinking_open_from_prompt=thinking_open,
+                        prompt_token_ids=prompt_ids,
+                        backend_request_id=request_id,
+                        backend_finish_reason=backend_finish_reason,
+                        backend_stop_reason=backend_stop_reason,
+                    )
+                    run_identity.validate_generation(item, record)
+                    encoded = (record_to_json(record) + "\n").encode("utf-8")
+                    if len(encoded) - 1 > effective_limits.max_line_bytes:
+                        raise ValueError(
+                            f"Serialized generation record ({len(encoded) - 1} bytes) exceeds "
+                            f"BatchLimits.max_line_bytes ({effective_limits.max_line_bytes} bytes)"
+                        )
+                    item_records.append(record)
+                    item_lines.append(encoded)
+                    if profile.samples_per_item > 1:
+                        sample_elapsed = max(0.0, time.monotonic() - sample_started)
+                        sample_tps = (
+                            len(gen_tokens) / sample_elapsed
+                            if sample_elapsed > 0 and gen_tokens
+                            else 0.0
+                        )
+                        _write_progress(
+                            f"candidate={candidate_id} item={global_idx}/{total_items} "
+                            f"sample={current_sample}/{profile.samples_per_item} id={item.item_id} "
+                            f"gen_tokens={len(gen_tokens)} finish={finish_reason} "
+                            f"elapsed={sample_elapsed:.1f}s tps={sample_tps:.1f}"
+                        )
+
+                fd = os.open(os.fspath(output_path), open_flags, 0o644)
+                try:
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):
+                        raise ValueError("Output JSONL path must be a regular non-symlink file")
+                    stream = os.fdopen(fd, "wb")
+                except BaseException:
+                    os.close(fd)
+                    raise
+                with stream:
+                    for line in item_lines:
+                        stream.write(line)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+
+                newly_generated_items += 1
+                total_records += len(item_records)
+                for rec in item_records:
+                    cap_hits += int(rec.finish_reason == "length")
+                    total_prompt_tokens += rec.prompt_tokens
+                    gen_len = len(rec.generated_token_ids)
+                    total_generated_tokens += gen_len
+                    newly_generated_tokens += gen_len
+                emit_telemetry("in_progress")
+                run_elapsed = max(0.0, time.monotonic() - started)
+                run_tps = (
+                    newly_generated_tokens / run_elapsed
+                    if run_elapsed > 0 and newly_generated_tokens > 0
+                    else 0.0
+                )
+                _write_progress(
+                    f"committed candidate={candidate_id} item={global_idx}/{total_items} "
+                    f"id={item.item_id} records={total_records} cap_hits={cap_hits} "
+                    f"gen_tokens={newly_generated_tokens} elapsed={run_elapsed:.1f}s tps={run_tps:.1f}"
+                )
+            except BaseException as exc:
+                try:
+                    emit_telemetry("failed")
+                except OSError:
+                    pass
+                _write_progress(
+                    f"failed candidate={candidate_id} item={global_idx}/{total_items} "
+                    f"sample={current_sample}/{profile.samples_per_item} id={item.item_id} "
+                    f"error={type(exc).__name__}: {exc}"
+                )
+                raise
 
     elapsed = max(0.0, time.monotonic() - started)
     tps = (newly_generated_tokens / elapsed) if elapsed > 0 and newly_generated_tokens > 0 else None
     emit_telemetry("completed")
+    _write_progress(
+        f"done candidate={candidate_id} completed={len(ordered_items)}/{len(ordered_items)} "
+        f"resumed={len(completed_items)} new={newly_generated_items} records={total_records} "
+        f"cap_hits={cap_hits} elapsed={elapsed:.1f}s"
+    )
     return ResumableGenerationSummary(
         run_sha256=run_identity.sha256,
         candidate_id=candidate_id,

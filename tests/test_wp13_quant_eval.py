@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import inspect
 import io
 import json
 import math
@@ -447,6 +448,8 @@ def test_llama_server_resumable_generation_and_crash_recovery() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         out_jsonl = Path(tmp) / "gguf_pinned.jsonl"
         telem_json = Path(tmp) / "gguf_pinned.telemetry.json"
+        crash_progress = io.StringIO()
+        resume_progress = io.StringIO()
         with _MockLlamaServer(state) as srv:
             try:
                 run_resumable_llama_server_generation(
@@ -457,10 +460,20 @@ def test_llama_server_resumable_generation_and_crash_recovery() -> None:
                     server_url=srv.url,
                     backend_version="llama.cpp-b13024",
                     telemetry_path=telem_json,
+                    progress_stream=crash_progress,
                 )
                 raise AssertionError("Expected simulated HTTP 503 crash")
             except RuntimeError as exc:
                 assert "HTTP 503" in str(exc)
+
+            crash_telem = json.loads(telem_json.read_text(encoding="utf-8"))
+            assert crash_telem["status"] == "failed"
+            assert crash_telem["completed_items"] == 2
+            crash_log = crash_progress.getvalue()
+            assert "sample=1/2" in crash_log
+            assert "committed candidate=q4_pinned_q8 item=2/4" in crash_log
+            assert "failed candidate=q4_pinned_q8 item=3/4 sample=1/2" in crash_log
+            assert "RuntimeError" in crash_log
 
             # Verify first 2 items (4 records) were fsynced cleanly
             partial_records = load_generation_records_jsonl(out_jsonl, limits=BatchLimits.for_run(run))
@@ -476,7 +489,12 @@ def test_llama_server_resumable_generation_and_crash_recovery() -> None:
                 server_url=srv.url,
                 backend_version="llama.cpp-b13024",
                 telemetry_path=telem_json,
+                progress_stream=resume_progress,
             )
+            resume_log = resume_progress.getvalue()
+            assert "resume candidate=q4_pinned_q8 completed=2/4 remaining=2" in resume_log
+            assert "committed candidate=q4_pinned_q8 item=4/4" in resume_log
+            assert "done candidate=q4_pinned_q8 completed=4/4 resumed=2 new=2" in resume_log
             assert summary.total_items == 4
             assert summary.resumed_items == 2
             assert summary.newly_generated_items == 2
@@ -1120,4 +1138,44 @@ def test_prepare_cli_accepts_llama_server_backend(tmp_path: Path) -> None:
     assert "generate-gguf-records" in receipt.commands["ngc_generate_base"]
     assert "generate-gguf-records" in receipt.commands["ngc_generate_edit"]
     assert "--server-url" in receipt.commands["ngc_generate_base"]
+
+
+def test_llama_server_generation_default_timeout_and_stderr_progress(tmp_path: Path) -> None:
+    sig = inspect.signature(run_resumable_llama_server_generation)
+    assert sig.parameters["timeout_seconds"].default == 1200.0
+    assert sig.parameters["emit_progress"].default is True
+
+    stdout_help = io.StringIO()
+    old_argv = sys.argv
+    try:
+        sys.argv = ["llm-loop-fix", "generate-gguf-records", "--help"]
+        with contextlib.redirect_stdout(stdout_help):
+            try:
+                cli_main()
+            except SystemExit as exc:
+                assert exc.code == 0
+    finally:
+        sys.argv = old_argv
+    assert "default: 1200" in stdout_help.getvalue()
+
+    profile = _make_profile(backend="llama_server", backend_version="llama.cpp-b13024", samples_per_item=1)
+    run, contexts = _make_run_and_contexts(role="confirmation", count=2, prefix="prog_stderr", profile=profile)
+    out_jsonl = tmp_path / "prog.jsonl"
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    with _MockLlamaServer({}) as srv:
+        with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+            run_resumable_llama_server_generation(
+                run,
+                candidate_id="q4_prog",
+                expected_prompt_contexts=contexts,
+                output_jsonl_path=out_jsonl,
+                server_url=srv.url,
+                backend_version="llama.cpp-b13024",
+            )
+    assert stdout_buf.getvalue() == ""
+    err_text = stderr_buf.getvalue()
+    assert "committed candidate=q4_prog item=1/2" in err_text
+    assert "committed candidate=q4_prog item=2/2" in err_text
+    assert "done candidate=q4_prog completed=2/2 resumed=0 new=2" in err_text
 

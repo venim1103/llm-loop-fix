@@ -93,7 +93,7 @@ LLAMA_SERVER_SCRIPT="${LLAMA_SERVER_SCRIPT:-$REPO_ROOT/scripts/run_llama_server_
 LLAMA_BACKEND_VERSION="${LLAMA_BACKEND_VERSION:-llama.cpp-local}"
 EXPECTED_MIN_CTX="${EXPECTED_MIN_CTX:-$MAX_MODEL_LEN}"
 ADMIT_TIMEOUT_SECONDS="${ADMIT_TIMEOUT_SECONDS:-15}"
-GEN_TIMEOUT_SECONDS="${GEN_TIMEOUT_SECONDS:-600}"
+GEN_TIMEOUT_SECONDS="${GEN_TIMEOUT_SECONDS:-1200}"
 PPL_TIMEOUT_SECONDS="${PPL_TIMEOUT_SECONDS:-120}"
 BASE_CANDIDATE_ID="${BASE_CANDIDATE_ID:-q4_base}"
 PATCHED_CANDIDATE_ID="${PATCHED_CANDIDATE_ID:-q4_pinned_q8}"
@@ -513,6 +513,43 @@ do_prepare() {
   maybe_mirror
 }
 
+_EVAL_ARM_CLEANUP_ACTIVE=0
+_EVAL_ARM_MANAGED=0
+_EVAL_ARM_PID_FILE=""
+_EVAL_ARM_PORT=""
+_EVAL_ARM_LOG=""
+
+snapshot_server_log_for_sync() {
+  local src_log="$1"
+  if [[ -n "$src_log" && -f "$src_log" && ! -L "$src_log" && ! -L "${src_log}.txt" ]]; then
+    cp -f "$src_log" "${src_log}.txt" 2>/dev/null || true
+  fi
+}
+
+_eval_arm_cleanup() {
+  local swallow_mirror_err="${1:-0}"
+  if [[ "$_EVAL_ARM_CLEANUP_ACTIVE" != "1" ]]; then
+    return 0
+  fi
+  _EVAL_ARM_CLEANUP_ACTIVE=0
+  if [[ "$_EVAL_ARM_MANAGED" == "1" ]]; then
+    LLAMA_PID_FILE="$_EVAL_ARM_PID_FILE" LLAMA_PORT="$_EVAL_ARM_PORT" \
+      bash "$LLAMA_SERVER_SCRIPT" stop || true
+  fi
+  snapshot_server_log_for_sync "$_EVAL_ARM_LOG"
+  if [[ "$swallow_mirror_err" == "1" ]]; then
+    maybe_mirror || true
+  else
+    maybe_mirror
+  fi
+}
+
+_eval_arm_exit_trap() {
+  local rc=$?
+  _eval_arm_cleanup 1
+  return "$rc"
+}
+
 eval_arm() {
   local cand="$1" gguf_path="$2"
   mkdir -p "$RUN_DIR"
@@ -524,24 +561,33 @@ eval_arm() {
   local cln_run cln_run_sha cln_ctx cln_ctx_sha
   IFS=$'\t' read -r cln_run cln_run_sha cln_ctx cln_ctx_sha < <(resolve_receipt_artifact "$CLEAN_RECEIPT_JSON" "artifact")
 
-  local managed_started=0
+  local srv_host="" srv_port=""
+  _EVAL_ARM_MANAGED=0
+  _EVAL_ARM_PID_FILE="$RUN_DIR/${cand}_llama_server.pid"
+  _EVAL_ARM_PORT=""
+  _EVAL_ARM_LOG="$RUN_DIR/${cand}_llama_server.log"
+  _EVAL_ARM_CLEANUP_ACTIVE=1
+  trap _eval_arm_exit_trap EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
   if [[ "$MANAGE_LLAMA_SERVER" == "1" ]]; then
     [[ -n "$gguf_path" && -f "$gguf_path" ]] || die "GGUF file not found for managed llama-server ($cand): ${gguf_path:-<unset>}"
     [[ -f "$LLAMA_SERVER_SCRIPT" ]] || die "LLAMA_SERVER_SCRIPT not found: $LLAMA_SERVER_SCRIPT"
-    local srv_host srv_port
     IFS=$'\t' read -r srv_host srv_port < <(parse_server_host_port)
+    _EVAL_ARM_PORT="$srv_port"
     log "eval ($cand): starting managed llama-server on ${srv_host}:${srv_port} with $gguf_path"
     GGUF_PATH="$gguf_path" \
     MODEL_ALIAS="$cand" \
     LLAMA_HOST="$srv_host" \
     LLAMA_PORT="$srv_port" \
     CONTEXT_LEN="$MAX_MODEL_LEN" \
+    SERVER_TIMEOUT="$GEN_TIMEOUT_SECONDS" \
     USE_MTP=0 \
-    LLAMA_LOG="$RUN_DIR/${cand}_llama_server.log" \
-    LLAMA_PID_FILE="$RUN_DIR/${cand}_llama_server.pid" \
+    LLAMA_LOG="$_EVAL_ARM_LOG" \
+    LLAMA_PID_FILE="$_EVAL_ARM_PID_FILE" \
       bash "$LLAMA_SERVER_SCRIPT" start
-    managed_started=1
-    trap 'if [[ "'"$managed_started"'" == "1" ]]; then LLAMA_PID_FILE="'"$RUN_DIR/${cand}_llama_server.pid"'" LLAMA_PORT="'"$srv_port"'" bash "'"$LLAMA_SERVER_SCRIPT"'" stop || true; fi' RETURN
+    _EVAL_ARM_MANAGED=1
   fi
 
   log "eval ($cand): 1/4 admit-llama-server ($SERVER_URL, min_ctx=$EXPECTED_MIN_CTX)"
@@ -596,12 +642,8 @@ eval_arm() {
     --timeout-seconds "$PPL_TIMEOUT_SECONDS" \
     --output-json "$RUN_DIR/${cand}_clean_ppl.json"
 
-  if [[ "$managed_started" == "1" ]]; then
-    trap - RETURN
-    LLAMA_PID_FILE="$RUN_DIR/${cand}_llama_server.pid" LLAMA_PORT="$srv_port" \
-      bash "$LLAMA_SERVER_SCRIPT" stop || true
-  fi
-  maybe_mirror
+  trap - EXIT INT TERM
+  _eval_arm_cleanup 0
 }
 
 do_confirm() {

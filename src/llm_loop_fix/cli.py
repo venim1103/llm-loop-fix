@@ -1187,7 +1187,7 @@ def main() -> None:
     gen_gguf.add_argument("--backend-version", required=True, help="Expected llama-server backend_version matching the run profile")
     gen_gguf.add_argument("--output-jsonl", required=True, help="Resumable fsync-checkpointed GenerationRecord JSONL path")
     gen_gguf.add_argument("--telemetry-out", help="Optional atomic JSON telemetry path")
-    gen_gguf.add_argument("--timeout-seconds", type=float, default=120.0, help="Per-request HTTP timeout in seconds (default: 120)")
+    gen_gguf.add_argument("--timeout-seconds", type=float, default=1200.0, help="Per-request HTTP timeout in seconds (default: 1200)")
 
     ppl_gguf = subparsers.add_parser(
         "measure-gguf-perplexity",

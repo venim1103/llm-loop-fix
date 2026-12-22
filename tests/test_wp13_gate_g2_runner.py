@@ -353,6 +353,14 @@ class _Wp13MockLlamaServer:
                     self._send_json(200, {"content": "", "completion_probabilities": series})
                     return
 
+                fail_limit = state_ref.get("fail_after_completions")
+                if fail_limit is not None:
+                    seen = int(state_ref.get("completion_count", 0))
+                    if seen >= int(fail_limit):
+                        self._send_json(503, {"error": "simulated server failure"})
+                        return
+                    state_ref["completion_count"] = seen + 1
+
                 idx = int(prompt[0]) - 100
                 expected_ans = str(2 * idx + 1)
                 if state_ref["arm"] == "base" and idx < 8:
@@ -770,4 +778,111 @@ def test_wp13_colab_notebook_nbformat_ast_presets_and_cli_parity() -> None:
     assert '"all"' in all_source
     assert "GATE_G2_REPORT" in all_source
     assert "CVEC_MANIFEST" in all_source
+
+
+def test_wp13_runner_timeouts_server_script_and_crash_mirror(tmp_path: Path) -> None:
+    llama_script = REPO_ROOT / "scripts" / "run_llama_server_colab.sh"
+    syn = subprocess.run(["bash", "-n", str(llama_script)], capture_output=True, text=True, check=False)
+    assert syn.returncode == 0, syn.stderr
+    llama_text = llama_script.read_text(encoding="utf-8")
+    assert 'SERVER_TIMEOUT="${SERVER_TIMEOUT:-1200}"' in llama_text
+    assert '--timeout "$SERVER_TIMEOUT"' in llama_text
+
+    runner_text = SCRIPT_PATH.read_text(encoding="utf-8")
+    assert 'GEN_TIMEOUT_SECONDS="${GEN_TIMEOUT_SECONDS:-1200}"' in runner_text
+    assert 'SERVER_TIMEOUT="$GEN_TIMEOUT_SECONDS"' in runner_text
+
+    run_dir = tmp_path / "crash_run"
+    drive_dir = tmp_path / "crash_drive"
+    q_conf_dir = run_dir / "quant_splits" / "confirmation"
+    cln_dir = run_dir / "clean_split"
+    q_conf_dir.mkdir(parents=True)
+    cln_dir.mkdir(parents=True)
+    (run_dir / "q4_base_llama_server.log").write_text("mock llama server log line\n", encoding="utf-8")
+
+    quant_profile = _make_profile(backend="llama_server", backend_version="llama.cpp-mock", dtype="q4_k_m")
+    q_run, q_ctx = _make_run_and_contexts(
+        role="confirmation",
+        count=3,
+        prefix="qcrash",
+        profile=quant_profile,
+        prompt_template="Crash test task #{idx} [{prefix}]: add {a} and {b}.",
+    )
+    cln_run, cln_ctx = _make_run_and_contexts(
+        role="clean_reference",
+        count=1,
+        prefix="clncrash",
+        profile=quant_profile,
+        prompt_template="Clean check #{idx}: sum {a} and {b}.",
+    )
+
+    q_run_file = q_conf_dir / "run.json"
+    q_run_file.write_text(q_run.to_json(), encoding="utf-8")
+    q_ctx_raw = json.dumps({k: [list(v[0]), v[1]] for k, v in q_ctx.items()}, sort_keys=True, separators=(",", ":"))
+    q_ctx_file = q_conf_dir / "prompt_contexts.json"
+    q_ctx_file.write_text(q_ctx_raw, encoding="utf-8")
+    (run_dir / "quant_splits" / "splits_receipt.json").write_text(
+        json.dumps(
+            {
+                "artifacts": {
+                    "confirmation": {
+                        "run_path": str(q_run_file),
+                        "run_sha256": q_run.sha256,
+                        "prompts_path": str(q_ctx_file),
+                        "prompts_sha256": hashlib.sha256(q_ctx_raw.encode("utf-8")).hexdigest(),
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cln_run_file = cln_dir / "run.json"
+    cln_run_file.write_text(cln_run.to_json(), encoding="utf-8")
+    cln_ctx_raw = json.dumps({k: [list(v[0]), v[1]] for k, v in cln_ctx.items()}, sort_keys=True, separators=(",", ":"))
+    cln_ctx_file = cln_dir / "prompt_contexts.json"
+    cln_ctx_file.write_text(cln_ctx_raw, encoding="utf-8")
+    (cln_dir / "clean_corpus_receipt.json").write_text(
+        json.dumps(
+            {
+                "artifact": {
+                    "run_path": str(cln_run_file),
+                    "run_sha256": cln_run.sha256,
+                    "prompts_path": str(cln_ctx_file),
+                    "prompts_sha256": hashlib.sha256(cln_ctx_raw.encode("utf-8")).hexdigest(),
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    srv_state: dict[str, Any] = {
+        "arm": "base",
+        "fixed_logprob": -math.log(4.00),
+        "fail_after_completions": 1,
+        "completion_count": 0,
+    }
+    with _Wp13MockLlamaServer(srv_state) as srv:
+        env = {
+            "RUN_DIR": str(run_dir),
+            "DRIVE_DIR": str(drive_dir),
+            "SERVER_URL": srv.url,
+            "MANAGE_LLAMA_SERVER": "0",
+            "LLAMA_BACKEND_VERSION": "llama.cpp-mock",
+            "EXPECTED_MIN_CTX": "2048",
+        }
+        proc = _run_script("eval-base", env)
+
+    assert proc.returncode != 0
+    assert "committed candidate=q4_base item=1/3" in proc.stderr
+    assert "failed candidate=q4_base item=2/3 sample=1/1" in proc.stderr
+    assert (drive_dir / "q4_base_admission.json").is_file()
+    raw_lines = (drive_dir / "q4_base_raw.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(raw_lines) == 1
+    telem = json.loads((drive_dir / "q4_base_telemetry.json").read_text(encoding="utf-8"))
+    assert telem["status"] == "failed"
+    assert telem["completed_items"] == 1
+    mirrored_log = drive_dir / "q4_base_llama_server.log.txt"
+    assert mirrored_log.is_file()
+    assert "mock llama server log line" in mirrored_log.read_text(encoding="utf-8")
 
