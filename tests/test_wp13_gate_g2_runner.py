@@ -743,13 +743,27 @@ def test_wp13_colab_notebook_nbformat_ast_presets_and_cli_parity() -> None:
     assert "stderr=subprocess.STDOUT" in all_source
     assert "run_wp13_gate_g2.sh" in all_source
     assert "run_llama_server_colab.sh" in all_source
+    assert 'PRESET = "qwen35_2b_deepmath_r3"' in all_source
     assert "qwen35_0.8b_gsm8k_r10" in all_source
     assert "qwen35_2b_deepmath_r3" in all_source
+    assert '"expected_hidden_size": 2048' in all_source
+    assert "validated_patch_manifest.json" in all_source
     assert "Qwen/Qwen3.5-0.8B" in all_source
     assert "unsloth/Qwen3.5-0.8B-GGUF" in all_source
     assert "Qwen/Qwen3.5-2B" in all_source
     assert "unsloth/Qwen3.5-2B-GGUF" in all_source
     assert "qwen35_2b_deepmath_r2/splits/confirmation/run.json" in all_source
+    for prior_round in (
+        "qwen35_0.8b_runs",
+        "qwen35_0.8b_runs_r4_v35",
+        "qwen35_0.8b_runs_r4b_v35",
+        "qwen35_0.8b_runs_r5_v35",
+        "qwen35_0.8b_runs_r6_v35",
+        "qwen35_0.8b_runs_r7_v35",
+        "qwen35_0.8b_runs_r8_v35",
+        "qwen35_0.8b_runs_r9_v35",
+    ):
+        assert f"{prior_round}/splits/confirmation/run.json" in all_source
     assert '"auto_q8_0"' in all_source
     assert '"print-plan"' in all_source
     assert '"all"' in all_source
