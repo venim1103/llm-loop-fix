@@ -755,6 +755,17 @@ def test_wp13_colab_notebook_nbformat_ast_presets_and_cli_parity() -> None:
     assert 'SERVER_URL = "http://127.0.0.1:1337"' in all_source
     assert "qwen35_0.8b_gsm8k_r10" in all_source
     assert "qwen35_2b_deepmath_r3" in all_source
+    assert "qwen35_2b_deepmath_r3_q6k" in all_source
+    assert '"Qwen3.5-2B-Q6_K.gguf"' in all_source
+    assert '"quant_dtype": "q6_k"' in all_source
+    assert '"quant_format_label": "q6_k_q8_0_pinned"' in all_source
+    assert '"base_candidate_id": "q6_base"' in all_source
+    assert '"patched_candidate_id": "q6_pinned_q8"' in all_source
+    assert '"QUANT_DTYPE": CFG["quant_dtype"]' in all_source
+    assert '"QUANT_FORMAT_LABEL": CFG["quant_format_label"]' in all_source
+    assert '"BASE_CANDIDATE_ID": CFG["base_candidate_id"]' in all_source
+    assert '"PATCHED_CANDIDATE_ID": CFG["patched_candidate_id"]' in all_source
+    assert "wp13_g2_qwen35_2b_deepmath_r3/quant_splits/confirmation/run.json" in all_source
     assert '"expected_hidden_size": 2048' in all_source
     assert "validated_patch_manifest.json" in all_source
     assert "Qwen/Qwen3.5-0.8B" in all_source
