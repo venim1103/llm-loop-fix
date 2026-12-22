@@ -693,6 +693,18 @@ def run_resumable_llama_server_generation(
     )
 
 
+def _raw_logprob_series(response: Mapping[str, Any]) -> list[Any]:
+    if isinstance(response.get("prompt_logprobs"), list):
+        return list(response["prompt_logprobs"])
+    if isinstance(response.get("completion_probabilities"), list):
+        return list(response["completion_probabilities"])
+    if isinstance(response.get("probs"), list):
+        return list(response["probs"])
+    raise ValueError(
+        "llama-server /completion response missing prompt_logprobs / completion_probabilities"
+    )
+
+
 def _extract_prompt_token_logprobs(response: Mapping[str, Any], token_ids: tuple[int, ...]) -> list[float]:
     """Extract per-token log-probabilities for predicted positions token_ids[1:]."""
     expected_full = len(token_ids)
@@ -736,18 +748,7 @@ def _extract_prompt_token_logprobs(response: Mapping[str, Any], token_ids: tuple
                         return math.log(prob)
         raise ValueError("Unable to extract finite logprob from llama-server response entry")
 
-    raw_series: Any = None
-    if isinstance(response.get("prompt_logprobs"), list):
-        raw_series = response["prompt_logprobs"]
-    elif isinstance(response.get("completion_probabilities"), list):
-        raw_series = response["completion_probabilities"]
-    elif isinstance(response.get("probs"), list):
-        raw_series = response["probs"]
-
-    if raw_series is None:
-        raise ValueError(
-            "llama-server /completion response missing prompt_logprobs / completion_probabilities"
-        )
+    raw_series = _raw_logprob_series(response)
 
     if len(raw_series) == expected_full:
         entries = raw_series[1:]
@@ -764,6 +765,133 @@ def _extract_prompt_token_logprobs(response: Mapping[str, Any], token_ids: tuple
         if not math.isfinite(lp) or lp > 1e-6:
             raise ValueError(f"Invalid log-probability returned by llama-server: {lp!r}")
         logprobs.append(min(0.0, lp))
+    return logprobs
+
+
+def _extract_forced_token_logprob(
+    response: Mapping[str, Any],
+    target_tok: int,
+    *,
+    item_id: str,
+    pos: int,
+    seq_len: int,
+) -> float:
+    """Extract raw pre-sampling log-probability for a single logit-bias-forced token."""
+    raw_series: Any = None
+    if isinstance(response.get("completion_probabilities"), list):
+        raw_series = response["completion_probabilities"]
+    elif isinstance(response.get("probs"), list):
+        raw_series = response["probs"]
+    if not isinstance(raw_series, list) or not raw_series:
+        raise ValueError(
+            f"llama-server returned empty completion_probabilities during per-position "
+            f"perplexity scoring (item={item_id}, pos={pos}/{seq_len}, target_tok={target_tok})"
+        )
+
+    entry = raw_series[0]
+    if not isinstance(entry, dict):
+        raise ValueError(
+            f"Expected dict logprob entry from llama-server (item={item_id}, pos={pos}/{seq_len})"
+        )
+
+    entry_id = entry.get("id")
+    if entry_id is not None and entry_id != target_tok:
+        raise ValueError(
+            f"llama-server sampled token id={entry_id!r} instead of forced target prompt "
+            f"token id={target_tok!r} (item={item_id}, pos={pos}/{seq_len})"
+        )
+
+    lp: float | None = None
+    if _is_plain_finite(entry.get("logprob")):
+        lp = float(entry["logprob"])
+    elif _is_plain_finite(entry.get("prob")):
+        prob = float(entry["prob"])
+        if prob <= 0.0:
+            raise ValueError("Non-positive token probability in llama-server response")
+        lp = math.log(prob)
+    else:
+        top_entries = entry.get("top_logprobs") or entry.get("probs")
+        if isinstance(top_entries, list):
+            for item in top_entries:
+                if isinstance(item, dict) and item.get("id") == target_tok:
+                    if _is_plain_finite(item.get("logprob")):
+                        lp = float(item["logprob"])
+                        break
+                    if _is_plain_finite(item.get("prob")):
+                        prob = float(item["prob"])
+                        if prob <= 0.0:
+                            raise ValueError("Non-positive token probability in llama-server response")
+                        lp = math.log(prob)
+                        break
+
+    if lp is None or not math.isfinite(lp) or lp > 1e-6:
+        raise ValueError(
+            f"Invalid log-probability returned by llama-server for item={item_id} "
+            f"pos={pos}/{seq_len} target_tok={target_tok}: {lp!r}"
+        )
+
+    # Fail-closed guard: verify logit_bias did not leak into the reported pre-sampling logprob.
+    top_entries = entry.get("top_logprobs") or entry.get("probs")
+    if isinstance(top_entries, list) and top_entries and isinstance(top_entries[0], dict):
+        top0 = top_entries[0]
+        top0_id = top0.get("id")
+        top0_lp: float | None = None
+        if _is_plain_finite(top0.get("logprob")):
+            top0_lp = float(top0["logprob"])
+        elif _is_plain_finite(top0.get("prob")):
+            top0_prob = float(top0["prob"])
+            if top0_prob > 0.0:
+                top0_lp = math.log(top0_prob)
+        if top0_id is not None and top0_id != target_tok:
+            if lp > -1e-6 or (top0_lp is not None and lp > top0_lp + 1e-4):
+                raise ValueError(
+                    f"llama-server appears to have leaked logit_bias into reported logprob for "
+                    f"non-argmax target_tok={target_tok} (logprob={lp!r}, top0_id={top0_id!r}, "
+                    f"top0_logprob={top0_lp!r}); pre-sampling raw logprobs are required"
+                )
+
+    return min(0.0, lp)
+
+
+def _score_sequence_per_position(
+    base_url: str,
+    token_ids: tuple[int, ...],
+    *,
+    item_id: str,
+    timeout_seconds: float,
+    http_opener: Callable[..., Any] | None,
+) -> list[float]:
+    """Score token_ids[1:] one token at a time via teacher-forced logit_bias with KV reuse."""
+    logprobs: list[float] = []
+    seq_len = len(token_ids)
+    for pos in range(1, seq_len):
+        target_tok = int(token_ids[pos])
+        step_resp = _http_json_request(
+            f"{base_url}/completion",
+            method="POST",
+            payload={
+                "prompt": list(token_ids[:pos]),
+                "n_predict": 1,
+                "n_probs": 1,
+                "temperature": 0.0,
+                "top_k": 1,
+                "top_p": 1.0,
+                "post_sampling_probs": False,
+                "logit_bias": [[target_tok, 1000.0]],
+                "cache_prompt": True,
+            },
+            timeout_seconds=timeout_seconds,
+            http_opener=http_opener,
+        )
+        logprobs.append(
+            _extract_forced_token_logprob(
+                step_resp,
+                target_tok,
+                item_id=item_id,
+                pos=pos,
+                seq_len=seq_len,
+            )
+        )
     return logprobs
 
 
@@ -827,6 +955,8 @@ def measure_llama_server_clean_perplexity(
     timeout_seconds: float = 120.0,
     output_json: str | Path | None = None,
     http_opener: Callable[..., Any] | None = None,
+    emit_progress: bool = True,
+    progress_stream: Any | None = None,
 ) -> LlamaServerCleanPerplexityReceipt:
     """Measure exact clean-reference perplexity via llama-server prompt log-probabilities."""
     if type(run_identity) is not EvaluationRunIdentity:
@@ -835,35 +965,105 @@ def measure_llama_server_clean_perplexity(
         raise ValueError("Clean perplexity measurement requires a validated_repair profile")
     if any(item.role != "clean_reference" for item in run_identity.dataset.items):
         raise ValueError("Clean perplexity measurement requires a pure clean_reference run manifest")
+    if type(emit_progress) is not bool:
+        raise ValueError("emit_progress must be a bool")
     base_url = _validate_server_url(server_url)
     validated = run_identity.snapshot_prompt_contexts(prompt_contexts, limits=limits)
     if validated is None:
         raise ValueError("Clean perplexity measurement requires complete pinned prompt contexts")
 
+    def _write_progress(message: str) -> None:
+        if not emit_progress:
+            return
+        target = sys.stderr if progress_stream is None else progress_stream
+        try:
+            target.write(f"[measure-gguf-perplexity] {message}\n")
+            target.flush()
+        except OSError:
+            pass
+
+    def _fmt_ppl(mean_nll_val: float) -> str:
+        try:
+            return f"{math.exp(mean_nll_val):.4f}"
+        except OverflowError:
+            return "inf"
+
     ordered_ids = sorted(item.item_id for item in run_identity.dataset.items)
+    total_seqs = len(ordered_ids)
     total_nll = 0.0
     total_predicted_tokens = 0
-    for item_id in ordered_ids:
-        token_ids, _thinking_open = validated[item_id]
-        if len(token_ids) < 2:
-            raise ValueError(f"Clean reference item {item_id} requires at least 2 tokens for perplexity")
-        resp = _http_json_request(
-            f"{base_url}/completion",
-            method="POST",
-            payload={
-                "prompt": list(token_ids),
-                "n_predict": 0,
-                "n_probs": 1,
-                "post_sampling_probs": False,
-                "cache_prompt": False,
-                "logits_all": True,
-            },
-            timeout_seconds=timeout_seconds,
-            http_opener=http_opener,
-        )
-        logprobs = _extract_prompt_token_logprobs(resp, token_ids)
-        total_nll += sum(-lp for lp in logprobs)
-        total_predicted_tokens += len(logprobs)
+    use_per_position = False
+    started = time.monotonic()
+
+    for seq_idx, item_id in enumerate(ordered_ids, start=1):
+        try:
+            token_ids, _thinking_open = validated[item_id]
+            if len(token_ids) < 2:
+                raise ValueError(f"Clean reference item {item_id} requires at least 2 tokens for perplexity")
+            if not use_per_position:
+                resp = _http_json_request(
+                    f"{base_url}/completion",
+                    method="POST",
+                    payload={
+                        "prompt": list(token_ids),
+                        "n_predict": 0,
+                        "n_probs": 1,
+                        "post_sampling_probs": False,
+                        "cache_prompt": False,
+                        "logits_all": True,
+                    },
+                    timeout_seconds=timeout_seconds,
+                    http_opener=http_opener,
+                )
+                raw_series = _raw_logprob_series(resp)
+                single_entry_unsupported = len(raw_series) == 1 and (
+                    len(token_ids) > 2
+                    or (
+                        isinstance(raw_series[0], dict)
+                        and raw_series[0].get("id") not in (None, token_ids[1])
+                    )
+                )
+                if single_entry_unsupported:
+                    use_per_position = True
+                    _write_progress(
+                        f"label={model_label} one-shot prompt logprobs unsupported "
+                        f"(got 1 entry for {len(token_ids)} tokens); switching to per-position "
+                        f"teacher-forced scoring"
+                    )
+                    logprobs = _score_sequence_per_position(
+                        base_url,
+                        token_ids,
+                        item_id=item_id,
+                        timeout_seconds=timeout_seconds,
+                        http_opener=http_opener,
+                    )
+                else:
+                    logprobs = _extract_prompt_token_logprobs(resp, token_ids)
+            else:
+                logprobs = _score_sequence_per_position(
+                    base_url,
+                    token_ids,
+                    item_id=item_id,
+                    timeout_seconds=timeout_seconds,
+                    http_opener=http_opener,
+                )
+
+            seq_nll = sum(-lp for lp in logprobs)
+            total_nll += seq_nll
+            total_predicted_tokens += len(logprobs)
+            elapsed = max(0.0, time.monotonic() - started)
+            _write_progress(
+                f"label={model_label} seq={seq_idx}/{total_seqs} id={item_id} "
+                f"tokens={len(logprobs)} seq_ppl={_fmt_ppl(seq_nll / len(logprobs))} "
+                f"running_ppl={_fmt_ppl(total_nll / total_predicted_tokens)} "
+                f"elapsed={elapsed:.1f}s"
+            )
+        except BaseException as exc:
+            _write_progress(
+                f"failed label={model_label} seq={seq_idx}/{total_seqs} id={item_id} "
+                f"error={type(exc).__name__}: {exc}"
+            )
+            raise
 
     mean_nll = total_nll / total_predicted_tokens
     try:
@@ -872,6 +1072,13 @@ def measure_llama_server_clean_perplexity(
         raise ValueError("Measured clean perplexity overflowed finite float representation") from exc
     if not math.isfinite(ppl) or ppl < 1.0:
         raise ValueError("Measured clean perplexity must be finite and >= 1.0")
+
+    elapsed = max(0.0, time.monotonic() - started)
+    _write_progress(
+        f"done label={model_label} sequences={total_seqs} tokens={total_predicted_tokens} "
+        f"ppl={ppl:.6f} mode={'per_position' if use_per_position else 'one_shot'} "
+        f"elapsed={elapsed:.1f}s"
+    )
 
     if prompts_sha256 is None:
         serialized = {item_id: [list(validated[item_id][0]), validated[item_id][1]] for item_id in ordered_ids}

@@ -254,6 +254,16 @@ class _MockLlamaServer:
                                     "prompt_logprobs": [None] + [lp_val for _ in prompt[1:]],
                                 },
                             )
+                        elif mode == "single_entry_fallback":
+                            # Upstream llama-server ignores logits_all on n_predict=0 and returns
+                            # only 1 next-token entry after the prompt.
+                            self._send_json(
+                                200,
+                                {
+                                    "content": "",
+                                    "completion_probabilities": [{"id": 999999, "logprob": -0.5}],
+                                },
+                            )
                         else:
                             series = [
                                 {"id": tok, "logprob": 0.0 if idx == 0 else lp_val}
@@ -266,6 +276,34 @@ class _MockLlamaServer:
                                     "completion_probabilities": series,
                                 },
                             )
+                        return
+
+                    if int(body.get("n_predict", 0)) == 1 and isinstance(body.get("logit_bias"), list):
+                        if state_ref.get("empty_forced_probs"):
+                            self._send_json(200, {"content": "", "completion_probabilities": []})
+                            return
+                        bias_pair = body["logit_bias"][0]
+                        forced_tok = int(bias_pair[0])
+                        lp_map = state_ref.get("forced_logprob_by_tok", {})
+                        raw_lp = float(lp_map.get(forced_tok, state_ref.get("fixed_logprob", -math.log(2.5))))
+                        reported_id = int(state_ref.get("wrong_sampled_id", forced_tok))
+                        top0_id = int(state_ref.get("top0_id", forced_tok + 7777))
+                        top0_lp = float(state_ref.get("top0_logprob", -0.25))
+                        reported_lp = 0.0 if state_ref.get("leak_logit_bias") else raw_lp
+                        self._send_json(
+                            200,
+                            {
+                                "content": "",
+                                "tokens": [reported_id],
+                                "completion_probabilities": [
+                                    {
+                                        "id": reported_id,
+                                        "logprob": reported_lp,
+                                        "top_logprobs": [{"id": top0_id, "logprob": top0_lp}],
+                                    }
+                                ],
+                            },
+                        )
                         return
 
                     seed = int(body.get("seed", 0))
@@ -583,6 +621,123 @@ def test_llama_server_clean_perplexity_exact_math() -> None:
             model_label="qwen4-iq3_xxs-q8pinned",
         )
         assert math.isclose(receipt2.clean_perplexity, 4.5, rel_tol=1e-9)
+
+
+def test_llama_server_clean_perplexity_per_position_fallback_and_progress() -> None:
+    profile = _make_profile(backend="llama_server", backend_version="llama.cpp-b13024", samples_per_item=1)
+    clean_run, clean_ctx = _make_run_and_contexts(role="clean_reference", count=3, prefix="clean_fb", profile=profile)
+
+    # Distinct raw logprobs per target token to verify exact NLL aggregation across positions.
+    forced_logprobs: dict[int, float] = {}
+    expected_nll = 0.0
+    for idx, item in enumerate(sorted(clean_run.dataset.items, key=lambda it: it.item_id)):
+        toks = clean_ctx[item.item_id][0]
+        for pos, tok in enumerate(toks[1:], start=1):
+            lp = -(0.5 + 0.25 * idx + 0.1 * pos)
+            forced_logprobs[tok] = lp
+            expected_nll += -lp
+    expected_ppl = math.exp(expected_nll / 9)
+
+    state: dict[str, Any] = {
+        "ppl_mode": "single_entry_fallback",
+        "forced_logprob_by_tok": forced_logprobs,
+        "top0_logprob": -0.2,
+    }
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    with _MockLlamaServer(state) as srv:
+        with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+            receipt = measure_llama_server_clean_perplexity(
+                clean_run,
+                clean_ctx,
+                server_url=srv.url,
+                model_label="q4_base",
+                dtype="Q4_K_M",
+            )
+
+        assert receipt.schema == LLAMA_SERVER_PERPLEXITY_SCHEMA
+        assert receipt.sequence_count == 3
+        assert receipt.total_predicted_tokens == 9
+        assert math.isclose(receipt.clean_perplexity, expected_ppl, rel_tol=1e-9)
+
+        # 1 initial n_predict=0 probe + 3 items * 3 predicted tokens = 10 requests total.
+        assert len(srv.requests_seen) == 10
+        assert srv.requests_seen[0]["body"]["n_predict"] == 0
+        for req_entry in srv.requests_seen[1:]:
+            body = req_entry["body"]
+            assert body["n_predict"] == 1
+            assert body["n_probs"] == 1
+            assert body["temperature"] == 0.0
+            assert body["top_k"] == 1
+            assert body["top_p"] == 1.0
+            assert body["post_sampling_probs"] is False
+            assert body["cache_prompt"] is True
+            assert isinstance(body["logit_bias"], list) and len(body["logit_bias"]) == 1
+            assert body["logit_bias"][0][1] == 1000.0
+
+    assert stdout_buf.getvalue() == ""
+    err_text = stderr_buf.getvalue()
+    assert "switching to per-position teacher-forced scoring" in err_text
+    assert "seq=1/3" in err_text
+    assert "seq=3/3" in err_text
+    assert "mode=per_position" in err_text
+
+
+def test_llama_server_clean_perplexity_fallback_fail_closed_guards() -> None:
+    profile = _make_profile(backend="llama_server", backend_version="llama.cpp-b13024", samples_per_item=1)
+    clean_run, clean_ctx = _make_run_and_contexts(role="clean_reference", count=1, prefix="clean_guard", profile=profile)
+
+    # 1. Server leaks logit_bias into reported logprob (0.0 for a non-argmax token) -> fail closed.
+    leak_state: dict[str, Any] = {
+        "ppl_mode": "single_entry_fallback",
+        "leak_logit_bias": True,
+        "top0_logprob": -0.4,
+    }
+    with _MockLlamaServer(leak_state) as srv:
+        try:
+            measure_llama_server_clean_perplexity(
+                clean_run,
+                clean_ctx,
+                server_url=srv.url,
+                emit_progress=False,
+            )
+            raise AssertionError("Expected leaked logit_bias logprob to fail closed")
+        except ValueError as exc:
+            assert "leaked logit_bias" in str(exc)
+
+    # 2. Server ignores logit_bias and samples a different token ID -> fail closed.
+    wrong_id_state: dict[str, Any] = {
+        "ppl_mode": "single_entry_fallback",
+        "wrong_sampled_id": 424242,
+    }
+    with _MockLlamaServer(wrong_id_state) as srv:
+        try:
+            measure_llama_server_clean_perplexity(
+                clean_run,
+                clean_ctx,
+                server_url=srv.url,
+                emit_progress=False,
+            )
+            raise AssertionError("Expected mismatched forced token ID to fail closed")
+        except ValueError as exc:
+            assert "instead of forced target" in str(exc)
+
+    # 3. Server returns empty completion_probabilities -> fail closed.
+    empty_state: dict[str, Any] = {
+        "ppl_mode": "single_entry_fallback",
+        "empty_forced_probs": True,
+    }
+    with _MockLlamaServer(empty_state) as srv:
+        try:
+            measure_llama_server_clean_perplexity(
+                clean_run,
+                clean_ctx,
+                server_url=srv.url,
+                emit_progress=False,
+            )
+            raise AssertionError("Expected empty completion_probabilities to fail closed")
+        except ValueError as exc:
+            assert "empty completion_probabilities" in str(exc)
 
 
 _FRESH_QUANT_CONFIRM_TEMPLATE = (
