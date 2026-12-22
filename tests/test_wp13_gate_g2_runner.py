@@ -446,12 +446,28 @@ def test_wp13_runner_syntax_help_and_fail_closed_validation(tmp_path: Path) -> N
     assert bad_mutex.returncode != 0
     assert "mutually exclusive" in bad_mutex.stderr
 
+    bad_scale = _run_script(
+        "print-plan",
+        {"RUN_DIR": str(tmp_path / "r"), "CONTROL_VECTOR_SCALE": "not_a_float"},
+    )
+    assert bad_scale.returncode != 0
+    assert "Invalid CONTROL_VECTOR_SCALE" in bad_scale.stderr
+
 
 def test_wp13_runner_print_plan_and_status(tmp_path: Path) -> None:
     run_dir = tmp_path / "plan_run"
-    plan = _run_script("print-plan", {"RUN_DIR": str(run_dir)})
+    plan = _run_script(
+        "print-plan",
+        {
+            "RUN_DIR": str(run_dir),
+            "CONTROL_VECTOR_PATH": str(tmp_path / "control_vector.gguf"),
+            "CONTROL_VECTOR_SCALE": "0.5",
+        },
+    )
     assert plan.returncode == 0, plan.stderr
     assert "WP13 Gate G2 Execution Plan" in plan.stdout
+    assert "CONTROL_VECTOR" in plan.stdout
+    assert "control_vector.gguf (scale=0.5)" in plan.stdout
     assert not run_dir.exists()
 
     st = _run_script("status", {"RUN_DIR": str(run_dir)})
@@ -896,4 +912,128 @@ def test_wp13_runner_timeouts_server_script_and_crash_mirror(tmp_path: Path) -> 
     mirrored_log = drive_dir / "q4_base_llama_server.log.txt"
     assert mirrored_log.is_file()
     assert "mock llama server log line" in mirrored_log.read_text(encoding="utf-8")
+
+
+def test_wp13_runner_eval_arm_forwards_cvec_only_to_patched_arm(tmp_path: Path) -> None:
+    run_dir = tmp_path / "cvec_run"
+    q_conf_dir = run_dir / "quant_splits" / "confirmation"
+    cln_dir = run_dir / "clean_split"
+    q_conf_dir.mkdir(parents=True)
+    cln_dir.mkdir(parents=True)
+
+    quant_profile = _make_profile(backend="llama_server", backend_version="llama.cpp-mock", dtype="q4_k_m")
+    q_run, q_ctx = _make_run_and_contexts(
+        role="confirmation",
+        count=1,
+        prefix="qcvec",
+        profile=quant_profile,
+        prompt_template="Cvec check #{idx} [{prefix}]: add {a} and {b}.",
+    )
+    cln_run, cln_ctx = _make_run_and_contexts(
+        role="clean_reference",
+        count=1,
+        prefix="clncvec",
+        profile=quant_profile,
+        prompt_template="Clean cvec check #{idx}: sum {a} and {b}.",
+    )
+
+    q_run_file = q_conf_dir / "run.json"
+    q_run_file.write_text(q_run.to_json(), encoding="utf-8")
+    q_ctx_raw = json.dumps({k: [list(v[0]), v[1]] for k, v in q_ctx.items()}, sort_keys=True, separators=(",", ":"))
+    q_ctx_file = q_conf_dir / "prompt_contexts.json"
+    q_ctx_file.write_text(q_ctx_raw, encoding="utf-8")
+    (run_dir / "quant_splits" / "splits_receipt.json").write_text(
+        json.dumps(
+            {
+                "artifacts": {
+                    "confirmation": {
+                        "run_path": str(q_run_file),
+                        "run_sha256": q_run.sha256,
+                        "prompts_path": str(q_ctx_file),
+                        "prompts_sha256": hashlib.sha256(q_ctx_raw.encode("utf-8")).hexdigest(),
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cln_run_file = cln_dir / "run.json"
+    cln_run_file.write_text(cln_run.to_json(), encoding="utf-8")
+    cln_ctx_raw = json.dumps({k: [list(v[0]), v[1]] for k, v in cln_ctx.items()}, sort_keys=True, separators=(",", ":"))
+    cln_ctx_file = cln_dir / "prompt_contexts.json"
+    cln_ctx_file.write_text(cln_ctx_raw, encoding="utf-8")
+    (cln_dir / "clean_corpus_receipt.json").write_text(
+        json.dumps(
+            {
+                "artifact": {
+                    "run_path": str(cln_run_file),
+                    "run_sha256": cln_run.sha256,
+                    "prompts_path": str(cln_ctx_file),
+                    "prompts_sha256": hashlib.sha256(cln_ctx_raw.encode("utf-8")).hexdigest(),
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    stub_site = tmp_path / "stub_site"
+    _install_math_verify_stub(stub_site)
+    existing_pp = os.environ.get("PYTHONPATH", "")
+    test_pp = str(stub_site) if not existing_pp else f"{stub_site}:{existing_pp}"
+
+    fake_gguf = tmp_path / "model.gguf"
+    fake_gguf.write_bytes(b"GGUF")
+    fake_cvec = tmp_path / "control_vector.gguf"
+    fake_cvec.write_bytes(b"GGUF")
+
+    trace_file = tmp_path / "llama_launcher_trace.jsonl"
+    fake_launcher = tmp_path / "fake_llama_launcher.sh"
+    fake_launcher.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        f'printf \'%s|%s|%s|%s|%s\\n\' "$1" "${{MODEL_ALIAS:-}}" "${{GGUF_PATH:-}}" '
+        f'"${{CONTROL_VECTOR_PATH:-}}" "${{CONTROL_VECTOR_SCALE:-}}" >> "{trace_file}"\n',
+        encoding="utf-8",
+    )
+
+    srv_state: dict[str, Any] = {"arm": "patched", "fixed_logprob": -math.log(4.00)}
+    with _Wp13MockLlamaServer(srv_state) as srv:
+        env = {
+            "PYTHONPATH": test_pp,
+            "RUN_DIR": str(run_dir),
+            "BASE_GGUF": str(fake_gguf),
+            "PATCHED_GGUF": str(fake_gguf),
+            "CONTROL_VECTOR_PATH": str(fake_cvec),
+            "CONTROL_VECTOR_SCALE": "0.5",
+            "SERVER_URL": srv.url,
+            "MANAGE_LLAMA_SERVER": "1",
+            "LLAMA_SERVER_SCRIPT": str(fake_launcher),
+            "LLAMA_BACKEND_VERSION": "llama.cpp-mock",
+            "EXPECTED_MIN_CTX": "2048",
+            "WHITESPACE_TOKEN_IDS": "99",
+        }
+
+        proc_base = _run_script("eval-base", env)
+        assert proc_base.returncode == 0, f"eval-base failed:\n{proc_base.stdout}\n{proc_base.stderr}"
+
+        proc_patched = _run_script("eval-patched", env)
+        assert proc_patched.returncode == 0, f"eval-patched failed:\n{proc_patched.stdout}\n{proc_patched.stderr}"
+
+        # Missing CONTROL_VECTOR_PATH fails closed on managed eval-patched before launching server
+        bad_env = dict(env, CONTROL_VECTOR_PATH=str(tmp_path / "missing_cvec.gguf"))
+        proc_missing = _run_script("eval-patched", bad_env)
+        assert proc_missing.returncode != 0
+        assert "CONTROL_VECTOR_PATH not found" in proc_missing.stderr
+
+    trace_lines = [line.split("|") for line in trace_file.read_text(encoding="utf-8").splitlines()]
+    starts = [parts for parts in trace_lines if parts[0] == "start"]
+    assert len(starts) == 2
+    # eval-base explicitly clears CONTROL_VECTOR_PATH so the baseline arm is never steered
+    assert starts[0][1] == "q4_base"
+    assert starts[0][3] == ""
+    # eval-patched forwards CONTROL_VECTOR_PATH and CONTROL_VECTOR_SCALE verbatim
+    assert starts[1][1] == "q4_pinned_q8"
+    assert starts[1][3] == str(fake_cvec)
+    assert starts[1][4] == "0.5"
 

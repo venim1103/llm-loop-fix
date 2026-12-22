@@ -43,6 +43,8 @@ Key Environment Variables:
   SERVER_URL              llama-server base URL (default: http://127.0.0.1:1337)
   MANAGE_LLAMA_SERVER     0 = external server (default), 1 = start/stop via run_llama_server_colab.sh
   LLAMA_BACKEND_VERSION   Backend version recorded in manifests (default: llama.cpp-local)
+  CONTROL_VECTOR_PATH     Optional runtime control_vector.gguf forwarded only to eval-patched
+  CONTROL_VECTOR_SCALE    Control vector scale for eval-patched (default: 1.0)
 EOF
   [[ -n "$ACTION" ]] && exit 0 || exit 2
 fi
@@ -99,6 +101,8 @@ BASE_CANDIDATE_ID="${BASE_CANDIDATE_ID:-q4_base}"
 PATCHED_CANDIDATE_ID="${PATCHED_CANDIDATE_ID:-q4_pinned_q8}"
 WHITESPACE_TOKEN_IDS="${WHITESPACE_TOKEN_IDS:-}"
 TAIL_MIN_RUN_TOKENS="${TAIL_MIN_RUN_TOKENS:-12}"
+CONTROL_VECTOR_PATH="${CONTROL_VECTOR_PATH:-}"
+CONTROL_VECTOR_SCALE="${CONTROL_VECTOR_SCALE:-1.0}"
 
 EVAL_ENVELOPE="${EVAL_ENVELOPE:-profile}"
 MIN_PROBLEMS="${MIN_PROBLEMS:-$CONF_COUNT}"
@@ -149,6 +153,10 @@ validate_config() {
   validate_enum "CVEC_COMBINE_MODE" "$CVEC_COMBINE_MODE" "alpha_weighted|equal_weight|first_target"
   if [[ -n "$WP09_PATCH_DIR" && -n "$EDITED_MODEL_DIR" ]]; then
     die "WP09_PATCH_DIR and EDITED_MODEL_DIR are mutually exclusive; set only one"
+  fi
+  local cvec_scale_re='^-?([0-9]+(\.[0-9]+)?|\.[0-9]+)$'
+  if [[ ! "$CONTROL_VECTOR_SCALE" =~ $cvec_scale_re ]]; then
+    die "Invalid CONTROL_VECTOR_SCALE='${CONTROL_VECTOR_SCALE}' (expected finite decimal number)"
   fi
 }
 
@@ -551,7 +559,7 @@ _eval_arm_exit_trap() {
 }
 
 eval_arm() {
-  local cand="$1" gguf_path="$2"
+  local cand="$1" gguf_path="$2" cvec_path="${3:-}" cvec_scale="${4:-$CONTROL_VECTOR_SCALE}"
   mkdir -p "$RUN_DIR"
   [[ -f "$SPLITS_RECEIPT_JSON" ]] || die "Missing $SPLITS_RECEIPT_JSON; run 'prepare' first"
   [[ -f "$CLEAN_RECEIPT_JSON" ]] || die "Missing $CLEAN_RECEIPT_JSON; run 'prepare' first"
@@ -574,9 +582,16 @@ eval_arm() {
   if [[ "$MANAGE_LLAMA_SERVER" == "1" ]]; then
     [[ -n "$gguf_path" && -f "$gguf_path" ]] || die "GGUF file not found for managed llama-server ($cand): ${gguf_path:-<unset>}"
     [[ -f "$LLAMA_SERVER_SCRIPT" ]] || die "LLAMA_SERVER_SCRIPT not found: $LLAMA_SERVER_SCRIPT"
+    if [[ -n "$cvec_path" && ! -f "$cvec_path" ]]; then
+      die "CONTROL_VECTOR_PATH not found for managed llama-server ($cand): $cvec_path"
+    fi
     IFS=$'\t' read -r srv_host srv_port < <(parse_server_host_port)
     _EVAL_ARM_PORT="$srv_port"
-    log "eval ($cand): starting managed llama-server on ${srv_host}:${srv_port} with $gguf_path"
+    if [[ -n "$cvec_path" ]]; then
+      log "eval ($cand): starting managed llama-server on ${srv_host}:${srv_port} with $gguf_path (cvec=$cvec_path, scale=$cvec_scale)"
+    else
+      log "eval ($cand): starting managed llama-server on ${srv_host}:${srv_port} with $gguf_path"
+    fi
     GGUF_PATH="$gguf_path" \
     MODEL_ALIAS="$cand" \
     LLAMA_HOST="$srv_host" \
@@ -584,6 +599,8 @@ eval_arm() {
     CONTEXT_LEN="$MAX_MODEL_LEN" \
     SERVER_TIMEOUT="$GEN_TIMEOUT_SECONDS" \
     USE_MTP=0 \
+    CONTROL_VECTOR_PATH="$cvec_path" \
+    CONTROL_VECTOR_SCALE="$cvec_scale" \
     LLAMA_LOG="$_EVAL_ARM_LOG" \
     LLAMA_PID_FILE="$_EVAL_ARM_PID_FILE" \
       bash "$LLAMA_SERVER_SCRIPT" start
@@ -764,6 +781,7 @@ SERVER_URL            : $SERVER_URL (manage=$MANAGE_LLAMA_SERVER, backend_ver=$L
 CANDIDATES            : base=$BASE_CANDIDATE_ID, patched=$PATCHED_CANDIDATE_ID
 G2_REPORT_JSON        : $G2_REPORT_JSON
 CVEC_MANIFEST_JSON    : $CVEC_MANIFEST_JSON
+CONTROL_VECTOR        : ${CONTROL_VECTOR_PATH:-<unset>} (scale=$CONTROL_VECTOR_SCALE)
 EOF
 }
 
@@ -775,8 +793,8 @@ case "$ACTION" in
   patch-gguf) do_patch_gguf ;;
   export-cvec) do_export_cvec ;;
   prepare) do_prepare ;;
-  eval-base) eval_arm "$BASE_CANDIDATE_ID" "$BASE_GGUF" ;;
-  eval-patched) eval_arm "$PATCHED_CANDIDATE_ID" "$PATCHED_GGUF" ;;
+  eval-base) eval_arm "$BASE_CANDIDATE_ID" "$BASE_GGUF" "" "$CONTROL_VECTOR_SCALE" ;;
+  eval-patched) eval_arm "$PATCHED_CANDIDATE_ID" "$PATCHED_GGUF" "$CONTROL_VECTOR_PATH" "$CONTROL_VECTOR_SCALE" ;;
   confirm) do_confirm ;;
   mirror) do_mirror ;;
   status) do_status ;;
@@ -787,8 +805,8 @@ case "$ACTION" in
     do_patch_gguf
     do_export_cvec
     do_prepare
-    eval_arm "$BASE_CANDIDATE_ID" "$BASE_GGUF"
-    eval_arm "$PATCHED_CANDIDATE_ID" "$PATCHED_GGUF"
+    eval_arm "$BASE_CANDIDATE_ID" "$BASE_GGUF" "" "$CONTROL_VECTOR_SCALE"
+    eval_arm "$PATCHED_CANDIDATE_ID" "$PATCHED_GGUF" "$CONTROL_VECTOR_PATH" "$CONTROL_VECTOR_SCALE"
     do_confirm
     do_mirror
     ;;
