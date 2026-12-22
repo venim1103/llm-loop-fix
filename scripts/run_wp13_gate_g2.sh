@@ -40,7 +40,7 @@ Key Environment Variables:
   BF16_CONFIRM_REPORT     Confirmed BF16 WP07 confirmation report JSON
   BF16_CONFIRM_RUN        Prior BF16 confirmation run.json (excluded for disjointness)
   DATASET_TASK            gsm8k | deepmath | polaris (default: gsm8k)
-  SERVER_URL              llama-server base URL (default: http://127.0.0.1:8080)
+  SERVER_URL              llama-server base URL (default: http://127.0.0.1:1337)
   MANAGE_LLAMA_SERVER     0 = external server (default), 1 = start/stop via run_llama_server_colab.sh
   LLAMA_BACKEND_VERSION   Backend version recorded in manifests (default: llama.cpp-local)
 EOF
@@ -87,7 +87,7 @@ EXPECTED_EOS_TOKEN_IDS="${EXPECTED_EOS_TOKEN_IDS:-auto}"
 MODEL_REPO="${MODEL_REPO:-}"
 MODEL_REVISION="${MODEL_REVISION:-}"
 
-SERVER_URL="${SERVER_URL:-http://127.0.0.1:8080}"
+SERVER_URL="${SERVER_URL:-http://127.0.0.1:1337}"
 MANAGE_LLAMA_SERVER="${MANAGE_LLAMA_SERVER:-0}"
 LLAMA_SERVER_SCRIPT="${LLAMA_SERVER_SCRIPT:-$REPO_ROOT/scripts/run_llama_server_colab.sh}"
 LLAMA_BACKEND_VERSION="${LLAMA_BACKEND_VERSION:-llama.cpp-local}"

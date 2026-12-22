@@ -744,6 +744,7 @@ def test_wp13_colab_notebook_nbformat_ast_presets_and_cli_parity() -> None:
     assert "run_wp13_gate_g2.sh" in all_source
     assert "run_llama_server_colab.sh" in all_source
     assert 'PRESET = "qwen35_2b_deepmath_r3"' in all_source
+    assert 'SERVER_URL = "http://127.0.0.1:1337"' in all_source
     assert "qwen35_0.8b_gsm8k_r10" in all_source
     assert "qwen35_2b_deepmath_r3" in all_source
     assert '"expected_hidden_size": 2048' in all_source
