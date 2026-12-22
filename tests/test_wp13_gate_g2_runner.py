@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -9,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -54,6 +56,7 @@ from llm_loop_fix.selection import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "run_wp13_gate_g2.sh"
+NOTEBOOK_PATH = REPO_ROOT / "notebooks" / "colab_l4_wp13_gate_g2.ipynb"
 
 
 def _digest(obj: object) -> str:
@@ -687,3 +690,66 @@ def test_wp13_runner_end_to_end_with_mock_llama_server_and_drive_sync(tmp_path: 
     assert (restored_dir / "wp13_gate_g2_report.json").is_file()
     assert (restored_dir / "gguf_patch_apply_receipt.json").is_file()
     assert (restored_dir / "cvec_bundle" / CVEC_MANIFEST_FILENAME).is_file()
+
+
+def test_wp13_colab_notebook_nbformat_ast_presets_and_cli_parity() -> None:
+    assert NOTEBOOK_PATH.is_file(), f"Missing WP13 Colab notebook: {NOTEBOOK_PATH}"
+    nb = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
+    assert nb["nbformat"] == 4
+    assert isinstance(nb["nbformat_minor"], int) and nb["nbformat_minor"] >= 5
+    assert nb["metadata"].get("accelerator") == "GPU"
+    assert nb["metadata"].get("colab", {}).get("gpuType") == "L4"
+
+    cells = nb["cells"]
+    assert len(cells) >= 7
+    cell_ids = [c.get("id") for c in cells]
+    assert all(isinstance(cid, str) and cid for cid in cell_ids)
+    assert len(set(cell_ids)) == len(cell_ids)
+
+    code_cells = [c for c in cells if c["cell_type"] == "code"]
+    md_cells = [c for c in cells if c["cell_type"] == "markdown"]
+    assert len(md_cells) >= 1
+    assert len(code_cells) >= 6
+
+    all_source = ""
+    invoked_cli_subcommands: set[str] = set()
+    for idx, cell in enumerate(code_cells):
+        src = "".join(cell["source"])
+        all_source += "\n" + src
+        ast.parse(src, filename=f"{NOTEBOOK_PATH.name}#cell_{idx}")
+        for match in re.finditer(r'"llm-loop-fix",\s*"([a-z0-9-]+)"', src):
+            invoked_cli_subcommands.add(match.group(1))
+
+    # Zero hardcoded credentials or tokens.
+    for secret_prefix in ("hf_", "ghp_", "github_pat_", "AIza", "sk-"):
+        assert secret_prefix not in all_source, f"Unexpected secret prefix {secret_prefix!r} in notebook"
+
+    # Every invoked CLI subcommand must exist in cli.py.
+    cli_src = (REPO_ROOT / "src" / "llm_loop_fix" / "cli.py").read_text(encoding="utf-8")
+    assert "export-deepmath" in invoked_cli_subcommands
+    for subcmd in invoked_cli_subcommands:
+        assert f'"{subcmd}"' in cli_src, f"Notebook references unknown CLI subcommand: {subcmd}"
+
+    # Verify streaming helper, pinned grader deps, presets, and runner script hooks.
+    assert "https://github.com/venim1103/llm-loop-fix.git" in all_source
+    assert "math-verify==0.9.0" in all_source
+    assert "latex2sympy2-extended==1.11.0" in all_source
+    assert "antlr4-python3-runtime==4.13.2" in all_source
+    assert "--no-deps" in all_source
+    assert "_run_streaming" in all_source
+    assert "stderr=subprocess.STDOUT" in all_source
+    assert "run_wp13_gate_g2.sh" in all_source
+    assert "run_llama_server_colab.sh" in all_source
+    assert "qwen35_0.8b_gsm8k_r10" in all_source
+    assert "qwen35_2b_deepmath_r3" in all_source
+    assert "Qwen/Qwen3.5-0.8B" in all_source
+    assert "unsloth/Qwen3.5-0.8B-GGUF" in all_source
+    assert "Qwen/Qwen3.5-2B" in all_source
+    assert "unsloth/Qwen3.5-2B-GGUF" in all_source
+    assert "qwen35_2b_deepmath_r2/splits/confirmation/run.json" in all_source
+    assert '"auto_q8_0"' in all_source
+    assert '"print-plan"' in all_source
+    assert '"all"' in all_source
+    assert "GATE_G2_REPORT" in all_source
+    assert "CVEC_MANIFEST" in all_source
+
