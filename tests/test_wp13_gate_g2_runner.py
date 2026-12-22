@@ -720,9 +720,12 @@ def test_wp13_colab_notebook_nbformat_ast_presets_and_cli_parity() -> None:
         for match in re.finditer(r'"llm-loop-fix",\s*"([a-z0-9-]+)"', src):
             invoked_cli_subcommands.add(match.group(1))
 
-    # Zero hardcoded credentials or tokens.
-    for secret_prefix in ("hf_", "ghp_", "github_pat_", "AIza", "sk-"):
-        assert secret_prefix not in all_source, f"Unexpected secret prefix {secret_prefix!r} in notebook"
+    # Zero hardcoded credentials or tokens (avoid matching hf_hub_download identifiers).
+    secret_re = re.compile(
+        r"\b(?:hf_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+        r"|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9]{20,})\b"
+    )
+    assert secret_re.search(all_source) is None, "Found unexpected secret-shaped token in notebook"
 
     # Every invoked CLI subcommand must exist in cli.py.
     cli_src = (REPO_ROOT / "src" / "llm_loop_fix" / "cli.py").read_text(encoding="utf-8")
