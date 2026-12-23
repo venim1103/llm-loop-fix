@@ -209,5 +209,142 @@
       "unchanged_count": 21
     }
   },
-  "interpretation": "Second live end-to-end WP13 Empirical Gate G2 run on Colab L4 (llama-server b1-f8437be, per-position teacher-forced perplexity commit b7fa7bf), testing Qwen3.5-2B-Q6_K.gguf with surgical Q8_0 pinning (blk.19/blk.23 promoted Q6_K->Q8_0, 318/320 untouched tensors verified, +6.09 MB) on a fresh disjoint N=32 DeepMath 5.0..7.0 split (seed=101, 96 prior BF16 R2/R3 + Q4_K_M confirmation items excluded). Upgrading from Q4_K_M to Q6_K lowered clean perplexity (4.4566 -> 4.2763) and reduced offline edit drift (0.938 -> 0.141), and the pinned patch reproduced the same clean mechanistic signature (-29.36% backtrack markers 14,598 -> 10,312, repetitions 10 -> 3, 0 new tail degenerations, improved clean perplexity 4.2763 -> 4.2004 ratio 0.9823x <= 1.03, and 0/128 usable wrong answers with correct == usable in both arms: 16/16 base, 19/19 pinned). However, Q6_K base still hit 49/64 (76.6%) 32K caps vs 47/64 (73.4%) on Q4_K_M and 38/64 (59.4%) on vLLM BF16, and net accuracy gain was +4.6875 pp (25.00% -> 29.6875%, +8 rescued / -5 regressed, 25.0% BF16 retention, 95% CI [-8.55%, +17.93%], p=0.3180) -> principled fail-closed rejected_quant_survival. Together with Q4_K_M (pooled N=64 / 128 paired samples: +6.25 pp, +18/-10), this falsifies 4-bit weight-quantization noise alone as the sole cause of the ~15-17 pp higher 32K cap-hit rate and lower BF16 retention under llama-server; runtime/sampling/GDN-state parity vs vLLM and runtime control-vector steering (cvec_bundle anti-IDH verified, untested live) are the next diagnostics."
+  "follow_up_diagnostics": {
+    "drive_subdir": "llm-loop-fix/wp13_g2_qwen35_2b_deepmath_r3_q6k/sampling_parity_diag_n8",
+    "sampling_parity_fix_commit": "307f793",
+    "control_vector_cli_fix_commit": "4956299",
+    "cvec_clean_ppl_sweep": {
+      "control_vector_gguf_sha256": "c1ff3458696158f7a367b8a9fc19cc2b41f3455248799ce6e9e3b8cdc8b64b7d",
+      "clean_run_sha256": "cf0e0c617ad58720fb7b1b63813baabaa4be9f540ef8f830ed4e3d18129ce34d",
+      "clean_prompts_sha256": "55db598fdff4c9a48a37741715fe5bb237abab8d1810825595d85b585f13d880",
+      "q6_base_clean_ppl": 4.276303309522383,
+      "q6_pinned_q8_clean_ppl": 4.200429231638086,
+      "max_gate_legal_scale_tested": 0.5,
+      "scales": [
+        {
+          "scale": 0.25,
+          "clean_perplexity": 4.32165498148271,
+          "mean_nll": 1.46363843,
+          "ratio_vs_q6_base": 1.010605345008933,
+          "passes_1p03_gate": true,
+          "receipt_sha256": "70155803cc2f65d77403ecb49835ef1a439f86b1c636c1f856ca3455af35e92d"
+        },
+        {
+          "scale": 0.5,
+          "clean_perplexity": 4.3698543952035465,
+          "mean_nll": 1.47472969,
+          "ratio_vs_q6_base": 1.0218766254191665,
+          "passes_1p03_gate": true,
+          "receipt_sha256": "e1c03509b6851df8e09703346600d6c1def92620cb5ca8dae22eb19e264a4834"
+        },
+        {
+          "scale": 1.0,
+          "clean_perplexity": 4.5071282895602005,
+          "mean_nll": 1.50566021,
+          "ratio_vs_q6_base": 1.0539776913213386,
+          "passes_1p03_gate": false,
+          "receipt_sha256": "3b2cea8e36255f44317ebceeed99bb25804e8f072c5c68ce03435d5852b46afc"
+        },
+        {
+          "scale": 2.0,
+          "clean_perplexity": 4.889351586179066,
+          "mean_nll": 1.58705969,
+          "ratio_vs_q6_base": 1.1433593999966185,
+          "passes_1p03_gate": false,
+          "receipt_sha256": "54ded56f5125e614c8e974ad6866cc26586a85d7f1fbf3543412069f89d9f8a9"
+        }
+      ]
+    },
+    "sampling_parity_n8_diagnostic": {
+      "sub_run_sha256": "2ef1b55a2e1334c03e9ee1608ba70af10baae7ba3b21f7991a637817480c8cde",
+      "problems": 8,
+      "paired_samples": 16,
+      "pinned_sampler_overrides": {
+        "min_p": 0.0,
+        "repeat_penalty": 1.0,
+        "frequency_penalty": 0.0,
+        "repeat_last_n": 32768,
+        "typical_p": 1.0,
+        "xtc_probability": 0.0,
+        "dry_multiplier": 0.0
+      },
+      "rebuilt_patched_gguf_apply_receipt_sha256": "b0b22d6058a001824b6b5fa9ffb9c05a319f117a07e1660afe2483cb4f15f6f4",
+      "standalone_tail_health_checked": false,
+      "telemetry": {
+        "new_q6_base_parity_n8": {
+          "elapsed_seconds": 5720.821878,
+          "tokens_per_second": 75.1364,
+          "total_prompt_tokens": 1650,
+          "total_generated_tokens": 429842,
+          "cap_hits": 10,
+          "total_records": 16
+        },
+        "new_q6_pinned_q8_parity_n8": {
+          "elapsed_seconds": 5825.307543,
+          "tokens_per_second": 76.6497,
+          "total_prompt_tokens": 1650,
+          "total_generated_tokens": 446508,
+          "cap_hits": 10,
+          "total_records": 16
+        }
+      },
+      "four_way_summaries": {
+        "old_q6_base_n8": {
+          "accuracy_graded": 0.25,
+          "correct": 4,
+          "graded": 16,
+          "usable": 4,
+          "usable_wrong": 0,
+          "cap_hits": 12,
+          "thinking_closed": 5,
+          "repetition_detected": 3,
+          "backtrack_markers": 3491
+        },
+        "old_q6_pinned_q8_n8": {
+          "accuracy_graded": 0.25,
+          "correct": 4,
+          "graded": 16,
+          "usable": 4,
+          "usable_wrong": 0,
+          "cap_hits": 12,
+          "thinking_closed": 4,
+          "repetition_detected": 1,
+          "backtrack_markers": 2724
+        },
+        "new_q6_base_parity_n8": {
+          "accuracy_graded": 0.375,
+          "correct": 6,
+          "graded": 16,
+          "usable": 7,
+          "usable_wrong": 1,
+          "cap_hits": 10,
+          "thinking_closed": 6,
+          "repetition_detected": 4,
+          "backtrack_markers": 7614
+        },
+        "new_q6_pinned_q8_parity_n8": {
+          "accuracy_graded": 0.375,
+          "correct": 6,
+          "graded": 16,
+          "usable": 6,
+          "usable_wrong": 0,
+          "cap_hits": 10,
+          "thinking_closed": 7,
+          "repetition_detected": 4,
+          "backtrack_markers": 2829
+        }
+      },
+      "per_item": [
+        {"item_id": "deepmath-train-09083af3d38d23e1", "old_base": {"correct": 0, "caps": 2, "backtracks": 922}, "old_pinned": {"correct": 0, "caps": 2, "backtracks": 513}, "new_base": {"correct": 0, "caps": 2, "backtracks": 4690}, "new_pinned": {"correct": 0, "caps": 2, "backtracks": 264}},
+        {"item_id": "deepmath-train-1ed62fd5376c3f30", "old_base": {"correct": 0, "caps": 2, "backtracks": 409}, "old_pinned": {"correct": 0, "caps": 2, "backtracks": 317}, "new_base": {"correct": 0, "caps": 2, "backtracks": 647}, "new_pinned": {"correct": 0, "caps": 2, "backtracks": 281}},
+        {"item_id": "deepmath-train-25a3a22dafe3fe1b", "old_base": {"correct": 1, "caps": 1, "backtracks": 241}, "old_pinned": {"correct": 0, "caps": 2, "backtracks": 281}, "new_base": {"correct": 2, "caps": 0, "backtracks": 164}, "new_pinned": {"correct": 2, "caps": 0, "backtracks": 125}},
+        {"item_id": "deepmath-train-27d222d7d4a5bf9a", "old_base": {"correct": 0, "caps": 2, "backtracks": 411}, "old_pinned": {"correct": 1, "caps": 1, "backtracks": 268}, "new_base": {"correct": 1, "caps": 1, "backtracks": 233}, "new_pinned": {"correct": 1, "caps": 1, "backtracks": 960}},
+        {"item_id": "deepmath-train-2e6fdfe955bcb17a", "old_base": {"correct": 0, "caps": 2, "backtracks": 619}, "old_pinned": {"correct": 0, "caps": 2, "backtracks": 413}, "new_base": {"correct": 0, "caps": 2, "backtracks": 962}, "new_pinned": {"correct": 0, "caps": 2, "backtracks": 537}},
+        {"item_id": "deepmath-train-314c67b2ecd5d3df", "old_base": {"correct": 0, "caps": 2, "backtracks": 383}, "old_pinned": {"correct": 0, "caps": 2, "backtracks": 477}, "new_base": {"correct": 0, "caps": 2, "backtracks": 401}, "new_pinned": {"correct": 0, "caps": 2, "backtracks": 509}},
+        {"item_id": "deepmath-train-317acfa653c1c7ed", "old_base": {"correct": 2, "caps": 0, "backtracks": 131}, "old_pinned": {"correct": 2, "caps": 0, "backtracks": 199}, "new_base": {"correct": 2, "caps": 0, "backtracks": 106}, "new_pinned": {"correct": 2, "caps": 0, "backtracks": 66}},
+        {"item_id": "deepmath-train-4a13ff5b85d79b3b", "old_base": {"correct": 1, "caps": 1, "backtracks": 375}, "old_pinned": {"correct": 1, "caps": 1, "backtracks": 256}, "new_base": {"correct": 1, "caps": 1, "backtracks": 411}, "new_pinned": {"correct": 1, "caps": 1, "backtracks": 87}}
+      ]
+    }
+  },
+  "interpretation": "Second live end-to-end WP13 Empirical Gate G2 run on Colab L4 (llama-server b1-f8437be, per-position teacher-forced perplexity commit b7fa7bf), testing Qwen3.5-2B-Q6_K.gguf with surgical Q8_0 pinning (blk.19/blk.23 promoted Q6_K->Q8_0, 318/320 untouched tensors verified, +6.09 MB) on a fresh disjoint N=32 DeepMath 5.0..7.0 split (seed=101, 96 prior BF16 R2/R3 + Q4_K_M confirmation items excluded). Upgrading from Q4_K_M to Q6_K lowered clean perplexity (4.4566 -> 4.2763) and reduced offline edit drift (0.938 -> 0.141), and the pinned patch reproduced the same clean mechanistic signature (-29.36% backtrack markers 14,598 -> 10,312, repetitions 10 -> 3, 0 new tail degenerations, improved clean perplexity 4.2763 -> 4.2004 ratio 0.9823x <= 1.03, and 0/128 usable wrong answers with correct == usable in both arms: 16/16 base, 19/19 pinned). However, Q6_K base still hit 49/64 (76.6%) 32K caps vs 47/64 (73.4%) on Q4_K_M and 38/64 (59.4%) on vLLM BF16, and net accuracy gain was +4.6875 pp (25.00% -> 29.6875%, +8 rescued / -5 regressed, 25.0% BF16 retention, 95% CI [-8.55%, +17.93%], p=0.3180) -> principled fail-closed rejected_quant_survival. Follow-up diagnostics on the same L4 (commits 307f793 + 4956299) isolated two key facts: (1) pinning llama-server sampler defaults for vLLM parity (min_p=0.0, repeat_last_n=32768, repeat_penalty=1.0) lifted matched N=8 (16-sample) base accuracy from 25.0% (4/16) to 37.5% (6/16) and lowered 32K cap hits from 75.0% (12/16) to 62.5% (10/16) at only ~9% decode overhead (75.1-76.6 tok/s), while surgical Q8_0 pinning on top of the fixed sampler crushed backtrack churn -62.8% (7,614 -> 2,829, incl. 4,690 -> 264 on deepmath-train-09083af3d38d23e1) with 0 regressions and 0 usable wrong answers (1 -> 0) but yielded +0.0 pp (6/16 -> 6/16) net accuracy rescues on this N=8 subset; (2) live cvec clean_split PPL sweep showed scale 0.25 (1.0106x) and 0.50 (1.0219x) pass the <=1.03x gate while 1.00 (1.0540x) and 2.00 (1.1434x) fail, leaving scale=0.50 as the max gate-legal runtime steering strength (generation steering still untested)."
 }
