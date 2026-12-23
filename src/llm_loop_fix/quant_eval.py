@@ -560,7 +560,18 @@ def run_resumable_llama_server_generation(
                         "temperature": 0.0 if is_greedy else float(profile.temperature),
                         "top_p": 1.0 if is_greedy else float(profile.top_p),
                         "top_k": 1 if is_greedy else int(profile.top_k),
+                        "min_p": 0.0,
+                        "repeat_penalty": 1.0,
+                        "frequency_penalty": 0.0,
                         "presence_penalty": float(profile.presence_penalty),
+                        "repeat_last_n": (
+                            int(profile.max_new_tokens)
+                            if float(profile.presence_penalty) != 0.0
+                            else 0
+                        ),
+                        "typical_p": 1.0,
+                        "xtc_probability": 0.0,
+                        "dry_multiplier": 0.0,
                         "seed": int(sample_seed),
                         "return_tokens": True,
                         "cache_prompt": False,

@@ -545,6 +545,13 @@ def test_llama_server_resumable_generation_and_crash_recovery() -> None:
                 assert isinstance(req["prompt"], list) and all(type(t) is int for t in req["prompt"])
                 assert req["return_tokens"] is True
                 assert req["cache_prompt"] is False
+                assert req["min_p"] == 0.0
+                assert req["repeat_penalty"] == 1.0
+                assert req["frequency_penalty"] == 0.0
+                assert req["repeat_last_n"] == 0
+                assert req["typical_p"] == 1.0
+                assert req["xtc_probability"] == 0.0
+                assert req["dry_multiplier"] == 0.0
 
         final_records = load_generation_records_jsonl(out_jsonl, limits=BatchLimits.for_run(run))
         validated = run.validate_generations(
@@ -586,7 +593,76 @@ def test_llama_server_greedy_preserves_nonzero_presence_penalty() -> None:
                 assert req["temperature"] == 0.0
                 assert req["top_p"] == 1.0
                 assert req["top_k"] == 1
+                assert req["min_p"] == 0.0
+                assert req["repeat_penalty"] == 1.0
+                assert req["frequency_penalty"] == 0.0
                 assert math.isclose(req["presence_penalty"], 1.5, rel_tol=1e-9)
+                assert req["repeat_last_n"] == profile.max_new_tokens
+                assert req["typical_p"] == 1.0
+                assert req["xtc_probability"] == 0.0
+                assert req["dry_multiplier"] == 0.0
+
+
+def test_llama_server_sampling_parity_pins_silent_defaults() -> None:
+    stochastic = _make_profile(
+        backend="llama_server",
+        backend_version="llama.cpp-b13024",
+        samples_per_item=1,
+        temperature=0.6,
+        presence_penalty=1.5,
+    )
+    zero_pp = _make_profile(
+        backend="llama_server",
+        backend_version="llama.cpp-b13024",
+        samples_per_item=1,
+        temperature=0.6,
+        presence_penalty=0.0,
+    )
+    run_s, ctx_s = _make_run_and_contexts(role="confirmation", count=1, prefix="parity_s", profile=stochastic)
+    run_z, ctx_z = _make_run_and_contexts(role="confirmation", count=1, prefix="parity_z", profile=zero_pp)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        with _MockLlamaServer({}) as srv:
+            run_resumable_llama_server_generation(
+                run_s,
+                candidate_id="parity_stochastic",
+                expected_prompt_contexts=ctx_s,
+                output_jsonl_path=Path(tmp) / "parity_s.jsonl",
+                server_url=srv.url,
+                backend_version="llama.cpp-b13024",
+            )
+            run_resumable_llama_server_generation(
+                run_z,
+                candidate_id="parity_zero_pp",
+                expected_prompt_contexts=ctx_z,
+                output_jsonl_path=Path(tmp) / "parity_z.jsonl",
+                server_url=srv.url,
+                backend_version="llama.cpp-b13024",
+            )
+            comp_reqs = [r["body"] for r in srv.requests_seen if r["path"] == "/completion"]
+            assert len(comp_reqs) == 2
+
+            req_s, req_z = comp_reqs
+            assert math.isclose(req_s["temperature"], 0.6, rel_tol=1e-9)
+            assert math.isclose(req_s["top_p"], 0.95, rel_tol=1e-9)
+            assert req_s["top_k"] == 20
+            assert req_s["min_p"] == 0.0
+            assert req_s["repeat_penalty"] == 1.0
+            assert req_s["frequency_penalty"] == 0.0
+            assert math.isclose(req_s["presence_penalty"], 1.5, rel_tol=1e-9)
+            assert req_s["repeat_last_n"] == stochastic.max_new_tokens
+            assert req_s["typical_p"] == 1.0
+            assert req_s["xtc_probability"] == 0.0
+            assert req_s["dry_multiplier"] == 0.0
+
+            assert req_z["presence_penalty"] == 0.0
+            assert req_z["repeat_last_n"] == 0
+            assert req_z["min_p"] == 0.0
+            assert req_z["repeat_penalty"] == 1.0
+            assert req_z["frequency_penalty"] == 0.0
+            assert req_z["typical_p"] == 1.0
+            assert req_z["xtc_probability"] == 0.0
+            assert req_z["dry_multiplier"] == 0.0
 
 
 def test_llama_server_clean_perplexity_exact_math() -> None:
