@@ -1,0 +1,213 @@
+{
+  "schema_version": 1,
+  "record_type": "wp13_qwen35_2b_deepmath_q6k_gate_g2_live_l4_evidence",
+  "recorded_date": "2026-12-23",
+  "claim_label": "locally_reproduced",
+  "contains_benchmark_text": false,
+  "contains_weights": false,
+  "source_bf16_patch": {
+    "base_model_repo": "Qwen/Qwen3.5-2B",
+    "base_model_revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+    "base_model_license": "Apache-2.0",
+    "candidate_id": "targeted_a2p25",
+    "alpha": 2.25,
+    "source_manifest_sha256": "396bdb5e42910570eaa2f65f9eba472425864cec5e955ae6061366b3f67faf2f",
+    "bf16_confirmation_report_sha256": "b8e817cf2a332a5acd309b5c6a0ede02fc4480c4aa55f4bc74667558f139383a",
+    "bf16_confirmation_run_sha256": "40d664c5ee4bd69e916bd54a00994ea8a7b6b613b69514881a8700d5aa45f0ac",
+    "bf16_confirmation_dataset_sha256": "7f340fd20d9049e3be19f0747ce80ae0184beff8282dfa6c54435c4fdb79dc81",
+    "bf16_reference_net_accuracy_gain": 0.1875,
+    "functional_patch_spec_sha256": "64ffba48fb527f6d537b78a16ab2f3c05260c8b0b12ede905da710db9409de32"
+  },
+  "quantized_model_and_runtime": {
+    "drive_dir": "llm-loop-fix/wp13_g2_qwen35_2b_deepmath_r3_q6k",
+    "base_gguf_filename": "Qwen3.5-2B-Q6_K.gguf",
+    "patched_gguf_filename": "patched_q8_pinned.gguf",
+    "quant_format_label": "q6_k_q8_0_pinned",
+    "gpu": "NVIDIA L4 (24 GiB VRAM, sm_89)",
+    "backend": "llama-server",
+    "backend_version": "llama.cpp-sm89-colab",
+    "build_info": "b1-f8437be",
+    "n_ctx": 34816,
+    "total_slots": 1,
+    "raw_token_id_prompting_enforced": true,
+    "perplexity_scoring_commit": "b7fa7bf",
+    "embedded_chat_template_audit": {
+      "byte_length": 7816,
+      "present": true,
+      "sha256": "7f0e529032c25183bcd66c7f238da2d377f43be754a94e2725a58c4e16d2ed67",
+      "suspicious": false,
+      "warnings": []
+    },
+    "q6_base_admission_receipt_sha256": "e6e24efceb0fa55d087c5edc787e68677f3af013362c39c7da69ad0cd8c50c6d",
+    "q6_pinned_q8_admission_receipt_sha256": "02f3b6b6b878a4f915913fd904879389cd23f287e4d5f96355c2b52cb3f05bbe"
+  },
+  "offline_quant_audit_and_patch_apply": {
+    "quantization_recipe_sha256": "f1ca23309ab94e78e1477c358b80645350d0dd4ef7cab715a4e7bc93d77b8a3d",
+    "offline_q6_k_audit": {
+      "min_delta_cosine_similarity": 0.97146,
+      "min_selected_columns_cosine_similarity": 0.980701,
+      "min_directional_push_retention": 0.999675,
+      "min_sqnr_db": 12.2443,
+      "max_off_support_collateral_drift_ratio": 0.14101,
+      "verdict": "pin_q8_0_recommended"
+    },
+    "gguf_patch_apply_receipt_sha256": "d063fb18cc9a71a325e2fdbf733b1a7057d11d4f152d5deb0666dbff8cf6ca11",
+    "promote_dtype": "auto_q8_0",
+    "total_tensors_verified": 320,
+    "untouched_tensors_verified": 318,
+    "edited_tensor_count": 2,
+    "total_byte_delta": 6094848,
+    "edited_tensors": [
+      {
+        "checkpoint_name": "model.language_model.layers.19.mlp.down_proj.weight",
+        "gguf_name": "blk.19.ffn_down.weight",
+        "source_ggml_type": "Q6_K",
+        "target_ggml_type": "Q8_0",
+        "selected_column_count": 64,
+        "fp32_applied_delta_frobenius_norm": 0.81548,
+        "byte_delta": 3047424,
+        "source_tensor_sha256": "1f762122f265928825a3d62b271558b990b206fad22985adb37f4c7a9df09e0b",
+        "target_tensor_sha256": "2eb71c812b639954bf1b5780ebb8a8f7e0396950b5138f33a6f585c058eedfb4"
+      },
+      {
+        "checkpoint_name": "model.language_model.layers.23.mlp.down_proj.weight",
+        "gguf_name": "blk.23.ffn_down.weight",
+        "source_ggml_type": "Q6_K",
+        "target_ggml_type": "Q8_0",
+        "selected_column_count": 64,
+        "fp32_applied_delta_frobenius_norm": 0.488409,
+        "byte_delta": 3047424,
+        "source_tensor_sha256": "8e4e0fb4dd9858e81df19c301b85318607dc9309e3931c1f04bef247080ef0c5",
+        "target_tensor_sha256": "0e318a6678440142007a6eec8c0ae04c7728bcbd76163c1af83918577a8d9e9f"
+      }
+    ],
+    "cvec_bundle": {
+      "manifest_sha256": "ec1c34b7552b82015615ab172b5e1066779e5722674a6fd850d6b14b014711d1",
+      "control_vector_gguf_sha256": "c1ff3458696158f7a367b8a9fc19cc2b41f3455248799ce6e9e3b8cdc8b64b7d",
+      "easysteer_safetensors_sha256": "22c0e327fefdd9be6db86b8f2427d189167c64d7a10edc7eb13b05c61652ccdd",
+      "anti_idh_passed": true,
+      "empirical_runtime_steering_validated": false
+    }
+  },
+  "evaluation_splits": {
+    "dataset": "zwhe99/DeepMath-103K",
+    "license_id": "MIT",
+    "difficulty_band": [5.0, 7.0],
+    "split_seed": 101,
+    "excluded_item_count": 96,
+    "excluded_manifest_sha256s": [
+      "40d664c5ee4bd69e916bd54a00994ea8a7b6b613b69514881a8700d5aa45f0ac",
+      "7ec83201f3745351eddd3dba6359076887b071b3c30db741679d53e8b560094a",
+      "88dbe94b8ea5986c09070c0b150e092c28d0926fa78451d5159b327e8a20dcc2"
+    ],
+    "disjoint_verified": true,
+    "quant_confirmation_run_sha256": "a63f91629dd06f7a1cc3aad4a874c6e549a2db438027b1a59eeed6111ea17239",
+    "quant_confirmation_dataset_sha256": "da296f6078116337572358eba69b04a7475adfb29e5a79dc6084824fc369a870",
+    "problems": 32,
+    "paired_samples": 64,
+    "clean_run_sha256": "cf0e0c617ad58720fb7b1b63813baabaa4be9f540ef8f830ed4e3d18129ce34d",
+    "clean_prompts_sha256": "55db598fdff4c9a48a37741715fe5bb237abab8d1810825595d85b585f13d880",
+    "clean_sequences": 32,
+    "clean_predicted_tokens": 1244
+  },
+  "arms": {
+    "q6_base": {
+      "graded_jsonl_sha256": "4d832214f50540e77164cfd35f9bae76d77e0792aeb55d43ca3cab3b718deebd",
+      "accuracy_graded": 0.25,
+      "correct": 16,
+      "incorrect": 48,
+      "usable": 16,
+      "non_usable": 48,
+      "usable_wrong_answers": 0,
+      "cap_hits": 49,
+      "thinking_closed": 16,
+      "repetition_detected": 10,
+      "tail_degeneration_detected": 0,
+      "backtrack_markers": 14598,
+      "total_prompt_tokens": 6052,
+      "total_generated_tokens": 1942858,
+      "elapsed_seconds": 23414.042547,
+      "tokens_per_second": 82.9783,
+      "clean_perplexity": 4.276303309522383,
+      "clean_mean_nll": 1.45308892,
+      "clean_ppl_receipt_sha256": "4d2929fbb2eb1541ed2ce9048d31bb471b8890201fe2ce7a0ccf1ad326e615dd"
+    },
+    "q6_pinned_q8": {
+      "graded_jsonl_sha256": "2942d483b5f084cf76175d144538a7282d22ea4700605b7a33a48743a0b2dedb",
+      "accuracy_graded": 0.296875,
+      "correct": 19,
+      "incorrect": 45,
+      "usable": 19,
+      "non_usable": 45,
+      "usable_wrong_answers": 0,
+      "cap_hits": 45,
+      "thinking_closed": 19,
+      "repetition_detected": 3,
+      "tail_degeneration_detected": 0,
+      "backtrack_markers": 10312,
+      "total_prompt_tokens": 6052,
+      "total_generated_tokens": 1915686,
+      "elapsed_seconds": 22904.246877,
+      "tokens_per_second": 83.6389,
+      "clean_perplexity": 4.200429231638086,
+      "clean_mean_nll": 1.43518672,
+      "clean_ppl_receipt_sha256": "2d3738fea2b2a0cca3dbaa8f9f4d3f8f819742e14b75a54db50cd984c2a4b7e9"
+    }
+  },
+  "gate_g2_report": {
+    "schema": "llm-loop-fix/quant-survival-gate-g2/1",
+    "report_sha256": "55d248f908abf7fb512d2dcc0560b8d2d78ba9965df1fe9134c5b5d6e0d8b1c9",
+    "policy_sha256": "a5b5d094ea0bf1b8fb4741f1bbea4544ee19698af8edb4b8d253ee0dbe63ee37",
+    "outcome": "rejected_quant_survival",
+    "empirical_quant_gate_g2_passed": false,
+    "overlap_disjoint": true,
+    "pinned_net_accuracy_gain": 0.046875,
+    "bf16_rescue_retention_ratio": 0.25,
+    "rescued": 8,
+    "regressed": 5,
+    "net_correct_samples": 3,
+    "both_correct": 11,
+    "both_wrong": 40,
+    "usable_rescues": 8,
+    "usable_regressions": 5,
+    "unusable_rescued_answers": 0,
+    "usable_wrong_answers_both_arms": 0,
+    "ci_95": [-0.08551117764062952, 0.17926117764062952],
+    "standard_error": 0.06491066674482757,
+    "permutation_p_value": 0.31803758847937513,
+    "permutation_replicates": 4096,
+    "clean_perplexity_ratio": 0.9822570869294182,
+    "backtrack_reduction_fraction": 0.29360186326894094,
+    "cap_hit_reduction_fraction": 0.08163265306122448,
+    "new_tail_degenerations": 0,
+    "failure_reasons": [
+      "quant_usability_regression_exceeded",
+      "quant_bf16_rescue_retention_below_threshold",
+      "quant_ci_lower_not_positive",
+      "quant_permutation_p_exceeded"
+    ],
+    "problem_level_breakdown": {
+      "net_improved_count": 7,
+      "net_improved_items": [
+        {"item_id": "deepmath-train-7b8681595eae4c4b", "accuracy_delta": 1.0, "rescued": 2, "regressed": 0},
+        {"item_id": "deepmath-train-27d222d7d4a5bf9a", "accuracy_delta": 0.5, "rescued": 1, "regressed": 0},
+        {"item_id": "deepmath-train-4feef12bf8b4fcf9", "accuracy_delta": 0.5, "rescued": 1, "regressed": 0},
+        {"item_id": "deepmath-train-5dc04e0d1a741c82", "accuracy_delta": 0.5, "rescued": 1, "regressed": 0},
+        {"item_id": "deepmath-train-a03bacf8feed3f82", "accuracy_delta": 0.5, "rescued": 1, "regressed": 0},
+        {"item_id": "deepmath-train-a137c85110678d83", "accuracy_delta": 0.5, "rescued": 1, "regressed": 0},
+        {"item_id": "deepmath-train-d9872552a249f32b", "accuracy_delta": 0.5, "rescued": 1, "regressed": 0}
+      ],
+      "net_regressed_count": 4,
+      "net_regressed_items": [
+        {"item_id": "deepmath-train-bd2afdfe8c28d79e", "accuracy_delta": -1.0, "rescued": 0, "regressed": 2},
+        {"item_id": "deepmath-train-25a3a22dafe3fe1b", "accuracy_delta": -0.5, "rescued": 0, "regressed": 1},
+        {"item_id": "deepmath-train-5d295ee63ea0b40d", "accuracy_delta": -0.5, "rescued": 0, "regressed": 1},
+        {"item_id": "deepmath-train-b997519fa85320a9", "accuracy_delta": -0.5, "rescued": 0, "regressed": 1}
+      ],
+      "tied_swap_count": 0,
+      "tied_swap_items": [],
+      "unchanged_count": 21
+    }
+  },
+  "interpretation": "Second live end-to-end WP13 Empirical Gate G2 run on Colab L4 (llama-server b1-f8437be, per-position teacher-forced perplexity commit b7fa7bf), testing Qwen3.5-2B-Q6_K.gguf with surgical Q8_0 pinning (blk.19/blk.23 promoted Q6_K->Q8_0, 318/320 untouched tensors verified, +6.09 MB) on a fresh disjoint N=32 DeepMath 5.0..7.0 split (seed=101, 96 prior BF16 R2/R3 + Q4_K_M confirmation items excluded). Upgrading from Q4_K_M to Q6_K lowered clean perplexity (4.4566 -> 4.2763) and reduced offline edit drift (0.938 -> 0.141), and the pinned patch reproduced the same clean mechanistic signature (-29.36% backtrack markers 14,598 -> 10,312, repetitions 10 -> 3, 0 new tail degenerations, improved clean perplexity 4.2763 -> 4.2004 ratio 0.9823x <= 1.03, and 0/128 usable wrong answers with correct == usable in both arms: 16/16 base, 19/19 pinned). However, Q6_K base still hit 49/64 (76.6%) 32K caps vs 47/64 (73.4%) on Q4_K_M and 38/64 (59.4%) on vLLM BF16, and net accuracy gain was +4.6875 pp (25.00% -> 29.6875%, +8 rescued / -5 regressed, 25.0% BF16 retention, 95% CI [-8.55%, +17.93%], p=0.3180) -> principled fail-closed rejected_quant_survival. Together with Q4_K_M (pooled N=64 / 128 paired samples: +6.25 pp, +18/-10), this falsifies 4-bit weight-quantization noise alone as the sole cause of the ~15-17 pp higher 32K cap-hit rate and lower BF16 retention under llama-server; runtime/sampling/GDN-state parity vs vLLM and runtime control-vector steering (cvec_bundle anti-IDH verified, untested live) are the next diagnostics."
+}

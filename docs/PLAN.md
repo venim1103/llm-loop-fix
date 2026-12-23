@@ -1,37 +1,40 @@
 # Roadmap and Step-by-Step Execution Guide
 
-Revision: 2026-12-22 (`locally_reproduced` through WP07 + live WP08/WP09 exact-patch
+Revision: 2026-12-23 (`locally_reproduced` through WP07 + live WP08/WP09 exact-patch
 exports on **2 models & 2 open-licensed benchmarks** — **`Qwen/Qwen3.5-0.8B` MIT GSM8K
 R9 (`+25.00 pp`, `p=0.000244`) & R10 (`+18.75 pp`, `p=0.0051`, `257.7 KiB` WP09 patch)**
 and **`Qwen/Qwen3.5-2B` MIT DeepMath-103K R3 (`+18.75 pp`, `p=0.0100`, clean acc `+6.25 pp`,
 PPL `0.9818×`, `513.7 KiB` WP09 patch)** — plus live WP10 speedups/FP8/Sparse MoE
 (`Qwen/Qwen3.6-35B-A3B`, `Qwen/Qwen3.8-27B`), WP11 hard-math (`DeepMath-103K`, `Polaris-53K`,
 `Qwen/Qwen3.5-4B`/`9B` split MLP+Attn circuit), WP12 custom HF model (`DavidAU/Qwen3.5-9B`) &
-`BigCodeBench v0.1.4` & `Qwen3-1.7B`, live **WP13 Gate G2 first empirical GGUF evaluation on
-`Qwen3.5-2B-Q4_K_M` + `Q8_0` pinning (`rejected_quant_survival`: `+7.81 pp`, `41.7%` BF16
-retention, `0.9880×` clean PPL, `0` usable wrong answers)**, and live **WP14 `llama-server` Q6_K
-OpenCode coding-agent root-cause isolation (`repeat_penalty=1.2 -> 1.0`, MTP ON, verified at `0K`
-& `~186K` — principled no-weight-edit resolution)**; WP13 `cvec` runtime steering and
-chunked-prefill probing (`231efed`) remain `implemented_unvalidated`; historical receipts keep
-their original dates).
+`BigCodeBench v0.1.4` & `Qwen3-1.7B`, live **WP13 Gate G2 empirical GGUF evaluations on
+`Qwen3.5-2B-Q4_K_M` (`+7.81 pp`, `41.7%` BF16 retention, `0.9880×` clean PPL) &
+`Qwen3.5-2B-Q6_K` (`+4.69 pp`, `25.0%` BF16 retention, `0.9823×` clean PPL) with surgical `Q8_0`
+pinning (both fail-closed `rejected_quant_survival`, `0/256` usable wrong answers, ruling out
+4-bit weight noise alone as the cause of the `~75%` vs `59.4%` `llama-server` cap-hit jump)**,
+and live **WP14 `llama-server` Q6_K OpenCode coding-agent root-cause isolation
+(`repeat_penalty=1.2 -> 1.0`, MTP ON, verified at `0K` & `~186K` — principled no-weight-edit
+resolution)**; WP13 `cvec` runtime steering and chunked-prefill probing (`231efed`) remain
+`implemented_unvalidated`; historical receipts keep their original dates).
 
 **Execution state: WP02a pilot, Step-2 `p50c` clean calibration, WP05–WP07 empirical
 confirmation (`3` `confirmed` passes across `Qwen3.5-0.8B` GSM8K & `Qwen3.5-2B` DeepMath-103K),
 WP08/WP09 live compact BF16 exact-patch exports (`257.7 KiB` & `513.7 KiB`), WP10 speedups +
 Sparse MoE localization, WP11 hard-math benchmarks, WP12 custom-model + BigCodeBench + Qwen3-1.7B
-pipelines, WP13 first live L4 `llama-server` Gate G2 GGUF quantization-survival test
-(`Qwen3.5-2B-Q4_K_M` -> `rejected_quant_survival`), and WP14 live L4 `llama-server` Q6_K OpenCode
-baseline + `repeat_penalty`/MTP ablations are live-verified on Colab L4/A100 GPUs (monolithic CLI
-`run` remains disabled; chunked-prefill probing in `231efed` and WP13 `cvec` runtime steering
-remain `implemented_unvalidated`).**
+pipelines, WP13 live L4 `llama-server` Gate G2 GGUF quantization-survival tests (`Qwen3.5-2B`
+`Q4_K_M` & `Q6_K` + `Q8_0` pinning -> both `rejected_quant_survival`), and WP14 live L4
+`llama-server` Q6_K OpenCode baseline + `repeat_penalty`/MTP ablations are live-verified on Colab
+L4/A100 GPUs (monolithic CLI `run` remains disabled; chunked-prefill probing in `231efed` and
+WP13 `cvec` runtime steering remain `implemented_unvalidated`).**
 Follow [section 4][live-queue] for the active queue and multi-size scaling ladder.
 Closed hard budgets and historical constraints remain unchanged.
 
-**Current milestone (WP13 Gate G2 first live GGUF run completed as `rejected_quant_survival`;
-WP14 OpenCode `llama-server` Q6_K root cause isolated): `3` end-to-end WP07 `outcome: confirmed`
-passes (`0.8B` GSM8K R9/R10 & `2B` DeepMath R3), `2` live WP09 compact BF16 exact patches
-(`257.7 KiB` & `513.7 KiB`), WP13 `Qwen3.5-2B-Q4_K_M` Gate G2 (`rejected_quant_survival`), and
-WP14 `0K`/`~186K` `repeat_penalty=1.2 -> 1.0` config-fix verification are locally reproduced.**
+**Current milestone (WP13 Gate G2 live `Q4_K_M` & `Q6_K` GGUF runs both completed as
+`rejected_quant_survival`, falsifying 4-bit weight drift as the sole bottleneck; WP14 OpenCode
+`llama-server` Q6_K root cause isolated): `3` end-to-end WP07 `outcome: confirmed` passes (`0.8B`
+GSM8K R9/R10 & `2B` DeepMath R3), `2` live WP09 compact BF16 exact patches (`257.7 KiB` &
+`513.7 KiB`), WP13 `Qwen3.5-2B` `Q4_K_M` & `Q6_K` Gate G2 (`rejected_quant_survival`), and WP14
+`0K`/`~186K` `repeat_penalty=1.2 -> 1.0` config-fix verification are locally reproduced.**
 WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K strict-BF16 pilot (`+40.6 pp`),
 WP05 live 32K probing/localization (dense + Sparse MoE + CPU-offloaded 9B), WP06 post-cast
 Frobenius norm-matched causal controls (`7/7` consecutive live passes up to `+40.6/+37.5 pp`),
@@ -39,7 +42,7 @@ WP07 held-out confirmation + clean preservation, and WP08/WP09 confirmation-boun
 checkpoint + compact exact-patch export/apply are complete and live-verified. Machine-readable
 provenance is recorded across all live GPU receipts in `docs/wp02a-*.json`,
 `docs/wp07-*.json`, `docs/wp10-*.json`, `docs/wp11-*.json`, `docs/wp12-*.json`,
-`docs/wp13-*.json`, and `docs/wp14-*.json` (see [AGENTS.md](../AGENTS.md#current-state-2026-12-22)
+`docs/wp13-*.json`, and `docs/wp14-*.json` (see [AGENTS.md](../AGENTS.md#current-state-2026-12-23)
 and [section 4][live-queue]).
 
 Start with the [live queue][live-queue], [2026-12-04 deep review][deep-review],
@@ -109,7 +112,7 @@ Store local experiment products under the already ignored `.runs/<experiment_id>
 | WP10 | **Live-verified (`EARLY_STOP_LOOP`, `auto_fp8` screening + strict-BF16 confirmation, `moe.py`, `device_map=auto`):** verified on `0.8B` R10 (`35.5 min`), `2B`, `Qwen3.8-27B`, and `Qwen3.6-35B-A3B` Sparse MoE (`shared_expert.down_proj` localization) | WP07, WP08/WP09 (met!) | Continue multi-size scaling ladder (`4B`, `9B`, MoE) |
 | WP11 | **Active (`MIT DeepMath-103K` & `Apache-2.0 Polaris-Dataset-53K`):** `Qwen3.5-2B` DeepMath R3 `confirmed` (`+18.75 pp`, `513.7 KiB` patch); `Qwen3.5-4B` (`DeepMath 6.5..9.0` R1 + `Polaris 0/8` R1 `mlp_only`, both `development_no_patch`) and `Qwen3.5-9B` (`Polaris 0/8`) both map a split 32-layer `L31.mlp + L31.self_attn.o_proj` circuit | WP10 | Live validation of gentle-alpha hybrid 4B/9B circuits or WP12 agentic long-context coding |
 | WP12 | **Active (custom HF models & `Apache-2.0 BigCodeBench v0.1.4`):** `DavidAU/Qwen3.5-9B` verified on short (`0/64` loops), `133K` (`0/32` loops), and `203K` greedy (`0/32` loops, OOM-free on A100-40GB) BigCodeBench (all `abstained_at_localization`) and Polaris `0/8` (identical 9B circuit survived merge; `confirmation_no_patch` at `α=2.0`); chunked-prefill probing (`231efed`) remains `implemented_unvalidated` until a long-context looper triggers localization | WP10, WP11 | Live validation on a long-context looping benchmark or quantized GGUF runtime |
-| WP13 | **First live Gate G2 completed (`locally_reproduced` 2026-12-22: `rejected_quant_survival`); `cvec` runtime steering remains `implemented_unvalidated`:** Slices 1–4 pipeline live-verified end-to-end on Colab L4 (`llama-server b1-f8437be`, `b7fa7bf` per-position clean PPL) for confirmed `Qwen3.5-2B` DeepMath R3 (`targeted_a2p25`) applied to `Qwen3.5-2B-Q4_K_M.gguf` with surgical `Q8_0` pinning (`blk.19`/`blk.23` promoted, `318/320` untouched tensors verified). Directional gain (`28.125% -> 35.9375%`, `+7.81 pp`, `-27.45%` backtracks, `0.9880×` clean PPL, `0` usable wrong answers across `128` records) retained only `41.67%` of BF16 gain (`+10/-5` usable-to-non-usable, `p=0.1389`, `95% CI [-3.51%, +19.13%]`) -> fail-closed **`rejected_quant_survival`** | WP08/WP09 | Test higher-precision base quants (`Q6_K`/`Q8_0`), `alpha` retuning, or runtime `control_vector.gguf` steering to achieve Gate G2 pass |
+| WP13 | **Two live Gate G2 runs completed (`locally_reproduced` 2026-12-22/23: both `rejected_quant_survival`); `cvec` runtime steering remains `implemented_unvalidated`:** Slices 1–4 pipeline live-verified end-to-end on Colab L4 (`llama-server b1-f8437be`, `b7fa7bf` per-position clean PPL) for confirmed `Qwen3.5-2B` DeepMath R3 (`targeted_a2p25`) with surgical `Q8_0` pinning (`blk.19`/`blk.23` promoted, `318/320` untouched verified) on **`Q4_K_M`** (`28.13% -> 35.94%`, `+7.81 pp`, `41.7%` BF16 retention, `-27.45%` backtracks, `0.9880×` clean PPL, `p=0.1389`) and fresh disjoint **`Q6_K`** (`25.00% -> 29.69%`, `+4.69 pp`, `25.0%` BF16 retention, `-29.36%` backtracks, `0.9823×` clean PPL, `p=0.3180`, `0/256` usable wrong answers pooled). Both `Q4_K_M` (`73.4%`) and `Q6_K` (`76.6%`) hit `~15–17 pp` more base 32K caps than vLLM BF16 (`59.4%`), ruling out 4-bit weight noise alone -> fail-closed **`rejected_quant_survival`** | WP08/WP09 | Audit `llama-server` vs vLLM sampling/GDN-state parity and test runtime `control_vector.gguf` steering (or `Q8_0` base quant) |
 | WP14 | **Pilot root cause isolated (`locally_reproduced` live L4 `llama-server` Q6_K, 2026-12-20–21):** OpenCode-faithful harness reproduced all 3 loop modes + XML leaks at `~186K` (`2/12` pass, `5/12` loops) and `0K` (`3/12` pass, `6/12` loops). Controlled `0K` (`n=4`) and **`~186K` (`n=5` looping tasks)** runs proved **`repeat_penalty=1.2`** caused the degenerate meltdowns: setting **`repeat_penalty=1.0` (MTP ON)** lifted pass **`0/4 -> 2/4` (`0K`)** and **`0/5 -> 3/5` (`~186K`)**, cut `8,192`-cap turns **`13 -> 0`**, XML leaks **`5/9 -> 0/9`**, malformed calls **`4/9 -> 0/9`**, and gen tokens `3.8×–5.0×`, while disabling MTP with `rp=1.2` still looped `3/4`. Principled **no-weight-edit** config resolution for the observed meltdown | WP13 (`llama-server` admission / GGUF / `cvec`) | Optional full 12-task `200K` check at `repeat_penalty=1.0` or real-world OpenCode verification; otherwise return to WP13 Gate G2 / WP11 |
 
 Record definitions from WP02a can be established before full benchmarks finish, allowing WP03/WP04 groundwork without claiming empirical success. Decoupling WP02a (MIT GSM8K via NGC vLLM + locked CPU grading) from WP02b (MATH-500) and WP02c (IFEval) prevents unrelated third-party licensing questions from stalling real-model behavioral evidence. The practical sequence is WP00 -> WP01 -> WP02a (scale caps + NGC runner/admission + MIT GSM8K pilot/reproduction) -> WP05/WP06/WP07 (unification, norm-matched controls, causal discovery, confirmation on MIT train splits + clean corpus) -> WP08, with WP02b/c proceeding independently if rights are cleared.
@@ -328,7 +331,7 @@ Owner: [quant_audit.py](../src/llm_loop_fix/quant_audit.py), [quant_patch.py](..
 2. Extract scale-independent `functional_patch_spec.json` and patch already-quantized GGUF v2/v3 or HF FP8/BF16 checkpoints streaming untouched tensors verbatim (`extract-functional-patch`, `apply-gguf-patch`, `apply-hf-quant-patch`).
 3. Verify zero-trust `llama-server` admission (`/health`, `/props`, embedded template audit), raw-token evaluation, and Empirical Gate G2 (`>= 95%` BF16 net-gain retention, `p < 0.05`, clean PPL `<= 1.03`), plus hash-bound anti-IDH `cvec` bundles (`export-cvec`, `verify-cvec`).
 
-**Exit/stop:** first live GPU Gate G2 run on `Qwen3.5-2B-Q4_K_M` + `Q8_0` pinning (`locally_reproduced` 2026-12-22 in [wp13-qwen35-2b-deepmath-gate-g2-evidence-20261222.json](wp13-qwen35-2b-deepmath-gate-g2-evidence-20261222.json)) failed closed as `rejected_quant_survival` (`+7.81 pp`, `41.67%` BF16 retention, `0.9880×` clean PPL, `0` usable wrong answers); `Q6_K`/`Q8_0` base quants and `cvec` runtime steering remain `implemented_unvalidated`.
+**Exit/stop:** live GPU Gate G2 runs on `Qwen3.5-2B-Q4_K_M` (`locally_reproduced` 2026-12-22 in [wp13-qwen35-2b-deepmath-gate-g2-evidence-20261222.json](wp13-qwen35-2b-deepmath-gate-g2-evidence-20261222.json): `+7.81 pp`, `41.67%` BF16 retention, `0.9880×` clean PPL) and `Qwen3.5-2B-Q6_K` (`locally_reproduced` 2026-12-23 in [wp13-qwen35-2b-deepmath-q6k-gate-g2-evidence-20261223.json](wp13-qwen35-2b-deepmath-q6k-gate-g2-evidence-20261223.json): `+4.69 pp`, `25.00%` BF16 retention, `0.9823×` clean PPL) with surgical `Q8_0` pinning both failed closed as `rejected_quant_survival` (`0/256` usable wrong answers pooled); `llama-server` vs vLLM cap-hit parity, `Q8_0` base quant, and `cvec` runtime steering remain pending.
 
 ### WP14 - OpenCode `llama-server` Multi-Turn Coding-Agent Diagnosis
 
@@ -679,6 +682,12 @@ relaxing frozen acceptance thresholds without explicit user direction):
   - **Zero Usable Wrong Answers Proven Across Both Arms:** because `correct == usable` in both arms (`18/18` base, `23/23` pinned) and `grade_math_generation` requires an extracted `\boxed{}` answer for usability, **`0/128` records produced a usable wrong answer** — proving all **`5/5` regressions (`usable_regressions=5`) were `usable -> non_usable` trajectory-length/cap losses** (`3` items `2/2 -> 1/2` plus `2` symmetric `1`-rescue / `1`-regression swaps on `0.5`-accuracy items), not corrupted math reasoning.
   - **Fail-Closed Gate G2 Rejection (`4` policy failures):** retained only **`41.67%`** of BF16 net accuracy gain (`+7.81` vs `+18.75 pp`, below the `95%` Gate G2 floor), exceeded `max_usability_regressions=0` (`5` regressions), and missed statistical significance (`95% CI [-3.51%, +19.13%]`, `p=0.1389`). Proves Gate G2 safely blocks shipping `Q4_K_M` + `Q8_0`-pinned GGUFs when upstream 4-bit activation drift / sampling variance erodes BF16 retention.
 
+**Live WP13 Empirical Gate G2 Follow-Up on `Q6_K` (`Qwen/Qwen3.5-2B-Q6_K` + `blk.19`/`blk.23` `Q8_0` Pinning on `MIT DeepMath-103K 5.0..7.0`, `NVIDIA L4`, `llama-server b1-f8437be`, `locally_reproduced` 2026-12-23; provenance in [wp13-qwen35-2b-deepmath-q6k-gate-g2-evidence-20261223.json](wp13-qwen35-2b-deepmath-q6k-gate-g2-evidence-20261223.json)):**
+- **Surgical `Q6_K -> Q8_0` Patching & Fresh Disjoint Split Verified (`ec9e351`):** promoted `blk.19.ffn_down.weight` and `blk.23.ffn_down.weight` (`Q6_K -> Q8_0`, `+6.09 MB`, `318/320` untouched tensors verified, `receipt_sha256=d063fb18...`) and evaluated on a fresh disjoint `N=32` (`64` paired samples) split (`seed=101`, `96` prior BF16 R2/R3 + `Q4_K_M` confirmation items excluded -> `overlap_disjoint=true`, `q6_base` `23,414.0s` / `6.50 h` @ `82.98 tok/s`, `q6_pinned_q8` `22,904.2s` / `6.36 h` @ `83.64 tok/s`).
+- **Gate G2 Result (`report_sha256=55d248f9...`) — `outcome: rejected_quant_survival` (Falsifies 4-Bit Weight Drift as Sole Cause):**
+  - **Consistent Mechanistic Signature + Clean Preservation:** accuracy **`25.00% (16/64) -> 29.6875% (19/64)` (`+4.6875 pp`, `8` rescued / `5` regressed)**, backtrack markers **`14,598 -> 10,312` (`-29.36%`)**, `32K` cap hits **`49 -> 45` (`-8.16%`)**, thinking closed `16 -> 19`, repetitions **`10 -> 3`**, **`0` new tail degenerations**, improved clean perplexity **`4.2763 -> 4.2004` (`0.9823× <= 1.03`)**, and **`0/128` usable wrong answers** (`correct == usable`: `16/16` base, `19/19` pinned; all `5/5` regressions were `usable -> non_usable` losses across `4` items).
+  - **Fail-Closed Rejection & Key Diagnostic Finding:** retained **`25.00%`** of BF16 net gain (`+4.69` vs `+18.75 pp`), `5` usable regressions (`> 0`), `95% CI [-8.55%, +17.93%]`, `p=0.3180`. Upgrading `Q4_K_M -> Q6_K` improved clean PPL (`4.4566 -> 4.2763`) and slashed offline edit drift (`0.938 -> 0.141`), yet base `32K` cap hits remained `~15–17 pp` worse than vLLM BF16 (`73.4%` `Q4_K_M`, `76.6%` `Q6_K` vs `59.4%` BF16; pooled GGUF `N=64`: `+6.25 pp`, `+18/-10`), pointing to `llama-server` vs vLLM sampling/GDN-state parity or `N=32` variance rather than 4-bit weight noise alone.
+
 | Priority | Slice | Specific gap & owning code | Observable evidence to advance |
 | --- | --- | --- | --- |
 | **P0-1** | **Scale batch, token, and file envelopes (R01)** — *merged, CI & live L4 verified* | `BatchLimits` (widened to `max_model_len * 192` after live 32K JSON-escaped record >1 MiB), strict ASCII newline JSONL splitting (`e4cb760`), streaming JSONL, incremental SHA-256 diagnosis, `--envelope {strict,profile}`, and `--allow-gsm8k-projection-bridge` verified on live L4 32K runs. | Done. |
@@ -688,7 +697,7 @@ relaxing frozen acceptance thresholds without explicit user direction):
 | **P1-2** | **Unify legacy & recorded pipelines (R04)** — *live L4 verified* | `probe.py` (`use_cache=False`, `logits_to_keep=1` verified OOM-free on 32K traces), `localize.py`, `verify.py`, and `manifest.py` verified offline and end-to-end on live L4. | Done. |
 | **P1-3** | **WP05–WP07 norm-matched controls & confirmation (R05)** — *COMPLETE (`3` `confirmed` passes across 2 models & 2 benchmarks)* | `Qwen/Qwen3.5-0.8B` GSM8K R9 (`+25.00 pp`, `p=0.000244`) & R10 (`+18.75 pp`, `p=0.0051`) + **`Qwen/Qwen3.5-2B` DeepMath R3 (`+18.75 pp`, `p=0.0100`, clean acc `+6.25 pp`, PPL `0.9818×`)** all achieved `outcome: confirmed` on fresh disjoint `N=32` strict-BF16 holdouts. | Done (`repair_acceptance_validated: true` across 2 models & 2 benchmarks). |
 | **P1-4** | **WP08 / WP09 strict provenance & atomic validated export** — *LIVE VERIFIED (2 live patches exported: 0.8B & 2B)* | Auto-exported & Drive-synced live BF16 `patch_slices.safetensors` for `Qwen3.5-0.8B` (`257.7 KiB`, `d1f01e22...`) and **`Qwen3.5-2B` (`513.7 KiB`, `396bdb5e...`, `0.013%` of model)**. | Done (offline + 2 live GPU exports verified). |
-| **P1-5** | **WP10 / WP11 / WP12 / WP13 scaling boundary & quantization survival** — *24L (`0.8B`/`2B`) BF16 CONFIRMED; 32L (`4B`/`9B`) rank-1 boundary mapped; first live WP13 Gate G2 (`2B Q4_K_M + Q8_0` pinned) -> `rejected_quant_survival`* | Across `12` live `4B`/`9B` runs, rank-1 2-matrix suppression mapped the universal `L31.mlp + L31.self_attn.o_proj` circuit (`0/12` confirmed vs `3/3` on 24L `0.8B`/`2B`). On `Qwen3.5-2B-Q4_K_M`, surgical `Q8_0` pinning yielded `+7.81 pp`, `-27.4%` backtracks, `0.9880×` clean PPL, and `0` usable wrong answers, but retained only `41.7%` of BF16 gain (`p=0.1389`, `5` usable-to-non-usable regressions -> fail-closed `rejected_quant_survival`). Next: isolate why `Q4_K_M` lost retention (`Q6_K`/`Q8_0` base quant, `cvec` runtime steering, or `alpha` retuning) or test a multi-layer 32L WP11 mechanism. | Live WP13 Gate G2 pass on `Q6_K`/`Q8_0` or `cvec` steering, or WP11 multi-layer mechanism test. |
+| **P1-5** | **WP10 / WP11 / WP12 / WP13 scaling boundary & quantization survival** — *24L (`0.8B`/`2B`) BF16 CONFIRMED; 32L (`4B`/`9B`) rank-1 boundary mapped; live WP13 Gate G2 (`2B Q4_K_M` & `Q6_K` + `Q8_0` pinned) -> both `rejected_quant_survival`* | Across `12` live `4B`/`9B` runs, rank-1 2-matrix suppression mapped the universal `L31.mlp + L31.self_attn.o_proj` circuit (`0/12` confirmed vs `3/3` on 24L `0.8B`/`2B`). On `Qwen3.5-2B`, surgical `Q8_0` pinning reproduced clean mechanistic gains (`-27.5%`/`-29.4%` backtracks, `0.9880×`/`0.9823×` clean PPL, `0/256` usable wrong answers) on both `Q4_K_M` (`+7.81 pp`, `41.7%` retention, `p=0.1389`) and `Q6_K` (`+4.69 pp`, `25.0%` retention, `p=0.3180`), but both failed Gate G2 and showed `~75%` base 32K cap hits vs `59.4%` vLLM BF16 — ruling out 4-bit weight noise alone. Next: audit `llama-server` vs vLLM sampling/GDN parity and run the `cvec` `clean_split` PPL sweep (`09e0281`), or test a multi-layer 32L WP11 mechanism. | `llama-server` vs vLLM parity audit + `cvec` sweep / Gate G2 pass, or WP11 multi-layer mechanism test. |
 | **P1-6** | **WP14 OpenCode `llama-server` Q6_K coding-agent loops — *ROOT CAUSE ISOLATED (`no-edit` config fix verified at `0K` & `~186K`, 2026-12-21)*** | Setting `repeat_penalty=1.0` (`MTP=ON`) eliminated 100% of `8,192`-cap turns (`13->0`), XML leaks (`5/9->0/9`), malformed tool calls (`4/9->0/9`), and degenerate token loops across both `0K` (`0/4->2/4` pass) and `~186K` (`0/5->3/5` pass, `3.8×` fewer tokens). Optional follow-up: full 12-task `200K` `repeat_penalty=1.0` check or real OpenCode verification; otherwise no weight edit needed for this failure mode. | Optional 12-task `200K` receipt or user real-world OpenCode report; otherwise advance P1-5 (WP13 Gate G2). |
 | **P2** | **Legacy manifest invariants & maintenance (R07, R08)** — *merged & CI-verified* | Hardened `validate_edit_manifest` and `docs/PLAN_HISTORY.md` archive merged to `main`. | Done offline (green GitHub Actions `pytest`). |
 
@@ -766,7 +775,7 @@ and [SDK hooks][sdk-hooks].
 | **WP02c (decoupled): IFEval** | Blocked on NLTK `punkt_tab` / `langdetect` rights and official checker kwargs normalization; does **not** block WP02a or math discovery. |
 | **WP06–WP09 (complete on `Qwen3.5-0.8B` GSM8K & `Qwen3.5-2B` DeepMath-103K): Discovery, Confirmation & Validated Export** | WP06 passed 7/7 live runs; WP07 achieved `3` `outcome: confirmed` passes (`0.8B` R9 `+25.00 pp`, `p=0.000244`; `0.8B` R10 `+18.75 pp`, `p=0.0051`; `2B` DeepMath R3 `+18.75 pp`, `p=0.0100`, clean acc `+6.25 pp`, PPL `0.9818×`); WP08/WP09 live-exported `2` compact BF16 exact patches (`257.7 KiB` & `513.7 KiB`). |
 | **WP10–WP12 (scaling & cross-architecture mapped): 32L Hybrid, MoE, Coding & Pure-Attention** | Live-verified `Qwen3.6-35B-A3B` Sparse MoE (`shared_expert.down_proj`), `Qwen3.8-27B`, `Qwen3.5-4B`/`9B` + `DavidAU/Qwen3.5-9B` (universal split `L31.mlp + L31.self_attn.o_proj` circuit; `0/12` confirmed with rank-1 2-matrix edits), and pure-attention `Qwen3-1.7B` (WP06 passed, `2/256` cap hits). Chunked-prefill probing (`231efed`) remains `implemented_unvalidated`. |
-| **WP13 (first live Gate G2 `rejected_quant_survival`; `cvec` `implemented_unvalidated`): Quantization Survival & `cvec`** | End-to-end surgical GGUF `Q8_0` pinning + zero-trust `llama-server` Gate G2 + `b7fa7bf` per-position clean PPL live-verified on `Qwen3.5-2B-Q4_K_M` DeepMath (`+7.81 pp`, `-27.45%` backtracks, `0.9880×` clean PPL, `0` usable wrong answers, `41.67%` BF16 retention, `5` usable-to-non-usable regressions, `p=0.1389` -> principled fail-closed `rejected_quant_survival`); `Q6_K`/`Q8_0` base quants and anti-IDH `cvec` runtime steering remain pending live evaluation. |
+| **WP13 (2 live Gate G2 runs `rejected_quant_survival`; `cvec` `implemented_unvalidated`): Quantization Survival & `cvec`** | End-to-end surgical GGUF `Q8_0` pinning + zero-trust `llama-server` Gate G2 + `b7fa7bf` per-position clean PPL live-verified on `Qwen3.5-2B` DeepMath for **`Q4_K_M`** (`+7.81 pp`, `-27.45%` backtracks, `0.9880×` clean PPL, `41.67%` retention, `p=0.1389`) and disjoint **`Q6_K`** (`+4.69 pp`, `-29.36%` backtracks, `0.9823×` clean PPL, `25.00%` retention, `p=0.3180`; `0/256` usable wrong answers pooled -> both fail-closed `rejected_quant_survival`, falsifying 4-bit weight noise alone); `llama-server` vs vLLM cap-hit parity and anti-IDH `cvec` runtime steering remain pending live evaluation. |
 | **WP14 (pilot root cause isolated, `locally_reproduced`): OpenCode `llama-server` Q6_K** | Reproduced all 3 OpenCode loop modes + XML leaks at `0K` and `~186K`; controlled ablations proved `repeat_penalty=1.2 -> 1.0` (with MTP ON) eliminates the meltdowns (`0/4->2/4` at `0K`, `0/5->3/5` at `~186K`, `13->0` 8K-cap turns, `5/9->0/9` XML leaks) — principled **no-weight-edit** config resolution. |
 
 All previous hard limits and closed attempts remain in force, including native
