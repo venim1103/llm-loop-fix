@@ -128,7 +128,7 @@ start_llama_server() {
             echo "ERROR: CONTROL_VECTOR_PATH does not exist: $CONTROL_VECTOR_PATH" >&2
             exit 1
         fi
-        args+=(--control-vector-scaled "$CONTROL_VECTOR_PATH" "$CONTROL_VECTOR_SCALE")
+        args+=(--control-vector-scaled "${CONTROL_VECTOR_PATH}:${CONTROL_VECTOR_SCALE}")
     fi
 
     echo "[llama-server] Launching: $LLAMA_BIN_LOCAL ${args[*]}"

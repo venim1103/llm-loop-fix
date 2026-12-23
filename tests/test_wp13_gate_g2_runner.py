@@ -814,6 +814,7 @@ def test_wp13_runner_timeouts_server_script_and_crash_mirror(tmp_path: Path) -> 
     llama_text = llama_script.read_text(encoding="utf-8")
     assert 'SERVER_TIMEOUT="${SERVER_TIMEOUT:-1200}"' in llama_text
     assert '--timeout "$SERVER_TIMEOUT"' in llama_text
+    assert '--control-vector-scaled "${CONTROL_VECTOR_PATH}:${CONTROL_VECTOR_SCALE}"' in llama_text
 
     runner_text = SCRIPT_PATH.read_text(encoding="utf-8")
     assert 'GEN_TIMEOUT_SECONDS="${GEN_TIMEOUT_SECONDS:-1200}"' in runner_text
