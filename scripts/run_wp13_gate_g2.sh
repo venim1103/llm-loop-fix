@@ -166,11 +166,11 @@ validate_config() {
     if [[ -z "$CONTROL_VECTOR_LAYER_START" || -z "$CONTROL_VECTOR_LAYER_END" ]]; then
       die "Both CONTROL_VECTOR_LAYER_START and CONTROL_VECTOR_LAYER_END must be set together"
     fi
-    local nonneg_int_re='^[0-9]+$'
-    if [[ ! "$CONTROL_VECTOR_LAYER_START" =~ $nonneg_int_re || ! "$CONTROL_VECTOR_LAYER_END" =~ $nonneg_int_re ]]; then
-      die "CONTROL_VECTOR_LAYER_START and CONTROL_VECTOR_LAYER_END must be non-negative integers (got '${CONTROL_VECTOR_LAYER_START}', '${CONTROL_VECTOR_LAYER_END}')"
+    local pos_int_re='^[1-9][0-9]*$'
+    if [[ ! "$CONTROL_VECTOR_LAYER_START" =~ $pos_int_re || ! "$CONTROL_VECTOR_LAYER_END" =~ $pos_int_re ]]; then
+      die "CONTROL_VECTOR_LAYER_START and CONTROL_VECTOR_LAYER_END must be positive integers (>= 1) (got '${CONTROL_VECTOR_LAYER_START}', '${CONTROL_VECTOR_LAYER_END}')"
     fi
-    if (( 10#$CONTROL_VECTOR_LAYER_START > 10#$CONTROL_VECTOR_LAYER_END )); then
+    if (( CONTROL_VECTOR_LAYER_START > CONTROL_VECTOR_LAYER_END )); then
       die "CONTROL_VECTOR_LAYER_START (${CONTROL_VECTOR_LAYER_START}) must be <= CONTROL_VECTOR_LAYER_END (${CONTROL_VECTOR_LAYER_END})"
     fi
   fi

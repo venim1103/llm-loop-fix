@@ -457,8 +457,12 @@ def test_wp13_runner_syntax_help_and_fail_closed_validation(tmp_path: Path) -> N
         ({"CONTROL_VECTOR_LAYER_START": "12"}, "must be set together"),
         ({"CONTROL_VECTOR_LAYER_END": "19"}, "must be set together"),
         (
+            {"CONTROL_VECTOR_LAYER_START": "0", "CONTROL_VECTOR_LAYER_END": "19"},
+            "positive integers (>= 1)",
+        ),
+        (
             {"CONTROL_VECTOR_LAYER_START": "abc", "CONTROL_VECTOR_LAYER_END": "19"},
-            "non-negative integers",
+            "positive integers (>= 1)",
         ),
         (
             {"CONTROL_VECTOR_LAYER_START": "20", "CONTROL_VECTOR_LAYER_END": "19"},
@@ -813,6 +817,14 @@ def test_wp13_colab_notebook_nbformat_ast_presets_and_cli_parity() -> None:
     assert '"QUANT_FORMAT_LABEL": CFG["quant_format_label"]' in all_source
     assert '"BASE_CANDIDATE_ID": CFG["base_candidate_id"]' in all_source
     assert '"PATCHED_CANDIDATE_ID": CFG["patched_candidate_id"]' in all_source
+    assert 'CONTROL_VECTOR_PATH = ""' in all_source
+    assert "CONTROL_VECTOR_SCALE = 1.0" in all_source
+    assert 'CONTROL_VECTOR_LAYER_START = ""' in all_source
+    assert 'CONTROL_VECTOR_LAYER_END = ""' in all_source
+    assert '"CONTROL_VECTOR_PATH": str(CONTROL_VECTOR_PATH)' in all_source
+    assert '"CONTROL_VECTOR_SCALE": str(CONTROL_VECTOR_SCALE)' in all_source
+    assert '"CONTROL_VECTOR_LAYER_START": str(CONTROL_VECTOR_LAYER_START)' in all_source
+    assert '"CONTROL_VECTOR_LAYER_END": str(CONTROL_VECTOR_LAYER_END)' in all_source
     assert "wp13_g2_qwen35_2b_deepmath_r3/quant_splits/confirmation/run.json" in all_source
     assert '"expected_hidden_size": 2048' in all_source
     assert "validated_patch_manifest.json" in all_source
@@ -1130,10 +1142,19 @@ def test_run_llama_server_colab_drive_cache_shim_and_cvec_layer_range(tmp_path: 
             {
                 "GGUF_PATH": "/models/model.gguf",
                 "CONTROL_VECTOR_PATH": "/models/cvec.gguf",
+                "CONTROL_VECTOR_LAYER_START": "0",
+                "CONTROL_VECTOR_LAYER_END": "19",
+            },
+            "positive integers (>= 1)",
+        ),
+        (
+            {
+                "GGUF_PATH": "/models/model.gguf",
+                "CONTROL_VECTOR_PATH": "/models/cvec.gguf",
                 "CONTROL_VECTOR_LAYER_START": "12",
                 "CONTROL_VECTOR_LAYER_END": "x",
             },
-            "non-negative integers",
+            "positive integers (>= 1)",
         ),
         (
             {

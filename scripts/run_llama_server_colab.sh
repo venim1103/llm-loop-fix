@@ -254,12 +254,12 @@ build_server_args() {
                 echo "ERROR: Both CONTROL_VECTOR_LAYER_START and CONTROL_VECTOR_LAYER_END must be set" >&2
                 exit 2
             fi
-            local nonneg_int_re='^[0-9]+$'
-            if [[ ! "$CONTROL_VECTOR_LAYER_START" =~ $nonneg_int_re || ! "$CONTROL_VECTOR_LAYER_END" =~ $nonneg_int_re ]]; then
-                echo "ERROR: CONTROL_VECTOR_LAYER_START and CONTROL_VECTOR_LAYER_END must be non-negative integers (got '${CONTROL_VECTOR_LAYER_START}'..'${CONTROL_VECTOR_LAYER_END}')" >&2
+            local pos_int_re='^[1-9][0-9]*$'
+            if [[ ! "$CONTROL_VECTOR_LAYER_START" =~ $pos_int_re || ! "$CONTROL_VECTOR_LAYER_END" =~ $pos_int_re ]]; then
+                echo "ERROR: CONTROL_VECTOR_LAYER_START and CONTROL_VECTOR_LAYER_END must be positive integers (>= 1) (got '${CONTROL_VECTOR_LAYER_START}'..'${CONTROL_VECTOR_LAYER_END}')" >&2
                 exit 2
             fi
-            if (( 10#$CONTROL_VECTOR_LAYER_START > 10#$CONTROL_VECTOR_LAYER_END )); then
+            if (( CONTROL_VECTOR_LAYER_START > CONTROL_VECTOR_LAYER_END )); then
                 echo "ERROR: CONTROL_VECTOR_LAYER_START (${CONTROL_VECTOR_LAYER_START}) must be <= CONTROL_VECTOR_LAYER_END (${CONTROL_VECTOR_LAYER_END})" >&2
                 exit 2
             fi
