@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Turnkey WP13 Gate G2 runner for venim1103/llm-loop-fix -> venim1103/home-dive admit-tier3.
+# Turnkey WP13 Gate G2 runner for venim1103/llm-loop-fix.
 # Automates Steps 1-6:
 #   1. extract-functional-patch (+ optional audit-quant-survival)
 #   2. apply-gguf-patch (surgical Q8_0 pinning, 99.5%+ tensors copied verbatim)
 #   3. export-cvec + verify-cvec (zero-weight-edit control vectors + anti-IDH audit)
 #   4. prepare disjoint llama_server confirmation split + clean preservation corpus
 #   5. eval-base & eval-patched (admit-llama-server, generate-gguf-records, grade-records, measure-gguf-perplexity)
-#   6. confirm-quant-survival (Empirical Gate G2 report + home-dive admit-tier3 handoff)
+#   6. confirm-quant-survival (Empirical Gate G2 report + artifact handoff summary)
 # With resumable Drive hydration/mirroring via `llm-loop-fix sync-checkpoints`.
 set -euo pipefail
 
@@ -24,7 +24,7 @@ Stages:
   prepare       Export dataset (if needed) & freeze disjoint llama_server + clean splits
   eval-base     Evaluate BASE_GGUF (admit -> generate -> grade -> clean perplexity)
   eval-patched  Evaluate PATCHED_GGUF (admit -> generate -> grade -> clean perplexity)
-  confirm       Run confirm-quant-survival & print home-dive admit-tier3 handoff command
+  confirm       Run confirm-quant-survival & print Gate G2 artifact handoff summary
   mirror        Mirror compact receipts & cvec_bundle from RUN_DIR -> DRIVE_DIR (skips models/*.gguf)
   all           Run hydrate -> extract -> patch-gguf -> export-cvec -> prepare -> eval-base -> eval-patched -> confirm -> mirror
   status        Show stage artifact status and key SHA-256 digests in RUN_DIR
@@ -43,8 +43,10 @@ Key Environment Variables:
   SERVER_URL              llama-server base URL (default: http://127.0.0.1:1337)
   MANAGE_LLAMA_SERVER     0 = external server (default), 1 = start/stop via run_llama_server_colab.sh
   LLAMA_BACKEND_VERSION   Backend version recorded in manifests (default: llama.cpp-local)
-  CONTROL_VECTOR_PATH     Optional runtime control_vector.gguf forwarded only to eval-patched
-  CONTROL_VECTOR_SCALE    Control vector scale for eval-patched (default: 1.0)
+  CONTROL_VECTOR_PATH        Optional runtime control_vector.gguf forwarded only to eval-patched
+  CONTROL_VECTOR_SCALE       Control vector scale for eval-patched (default: 1.0)
+  CONTROL_VECTOR_LAYER_START Optional inclusive 1-based start layer for --control-vector-layer-range
+  CONTROL_VECTOR_LAYER_END   Optional inclusive 1-based end layer for --control-vector-layer-range
 EOF
   [[ -n "$ACTION" ]] && exit 0 || exit 2
 fi
@@ -103,6 +105,8 @@ WHITESPACE_TOKEN_IDS="${WHITESPACE_TOKEN_IDS:-}"
 TAIL_MIN_RUN_TOKENS="${TAIL_MIN_RUN_TOKENS:-12}"
 CONTROL_VECTOR_PATH="${CONTROL_VECTOR_PATH:-}"
 CONTROL_VECTOR_SCALE="${CONTROL_VECTOR_SCALE:-1.0}"
+CONTROL_VECTOR_LAYER_START="${CONTROL_VECTOR_LAYER_START:-}"
+CONTROL_VECTOR_LAYER_END="${CONTROL_VECTOR_LAYER_END:-}"
 
 EVAL_ENVELOPE="${EVAL_ENVELOPE:-profile}"
 MIN_PROBLEMS="${MIN_PROBLEMS:-$CONF_COUNT}"
@@ -157,6 +161,18 @@ validate_config() {
   local cvec_scale_re='^-?([0-9]+(\.[0-9]+)?|\.[0-9]+)$'
   if [[ ! "$CONTROL_VECTOR_SCALE" =~ $cvec_scale_re ]]; then
     die "Invalid CONTROL_VECTOR_SCALE='${CONTROL_VECTOR_SCALE}' (expected finite decimal number)"
+  fi
+  if [[ -n "$CONTROL_VECTOR_LAYER_START" || -n "$CONTROL_VECTOR_LAYER_END" ]]; then
+    if [[ -z "$CONTROL_VECTOR_LAYER_START" || -z "$CONTROL_VECTOR_LAYER_END" ]]; then
+      die "Both CONTROL_VECTOR_LAYER_START and CONTROL_VECTOR_LAYER_END must be set together"
+    fi
+    local nonneg_int_re='^[0-9]+$'
+    if [[ ! "$CONTROL_VECTOR_LAYER_START" =~ $nonneg_int_re || ! "$CONTROL_VECTOR_LAYER_END" =~ $nonneg_int_re ]]; then
+      die "CONTROL_VECTOR_LAYER_START and CONTROL_VECTOR_LAYER_END must be non-negative integers (got '${CONTROL_VECTOR_LAYER_START}', '${CONTROL_VECTOR_LAYER_END}')"
+    fi
+    if (( 10#$CONTROL_VECTOR_LAYER_START > 10#$CONTROL_VECTOR_LAYER_END )); then
+      die "CONTROL_VECTOR_LAYER_START (${CONTROL_VECTOR_LAYER_START}) must be <= CONTROL_VECTOR_LAYER_END (${CONTROL_VECTOR_LAYER_END})"
+    fi
   fi
 }
 
@@ -560,6 +576,7 @@ _eval_arm_exit_trap() {
 
 eval_arm() {
   local cand="$1" gguf_path="$2" cvec_path="${3:-}" cvec_scale="${4:-$CONTROL_VECTOR_SCALE}"
+  local cvec_layer_start="${5:-}" cvec_layer_end="${6:-}"
   mkdir -p "$RUN_DIR"
   [[ -f "$SPLITS_RECEIPT_JSON" ]] || die "Missing $SPLITS_RECEIPT_JSON; run 'prepare' first"
   [[ -f "$CLEAN_RECEIPT_JSON" ]] || die "Missing $CLEAN_RECEIPT_JSON; run 'prepare' first"
@@ -588,7 +605,11 @@ eval_arm() {
     IFS=$'\t' read -r srv_host srv_port < <(parse_server_host_port)
     _EVAL_ARM_PORT="$srv_port"
     if [[ -n "$cvec_path" ]]; then
-      log "eval ($cand): starting managed llama-server on ${srv_host}:${srv_port} with $gguf_path (cvec=$cvec_path, scale=$cvec_scale)"
+      if [[ -n "$cvec_layer_start" && -n "$cvec_layer_end" ]]; then
+        log "eval ($cand): starting managed llama-server on ${srv_host}:${srv_port} with $gguf_path (cvec=$cvec_path, scale=$cvec_scale, layers=${cvec_layer_start}..${cvec_layer_end})"
+      else
+        log "eval ($cand): starting managed llama-server on ${srv_host}:${srv_port} with $gguf_path (cvec=$cvec_path, scale=$cvec_scale)"
+      fi
     else
       log "eval ($cand): starting managed llama-server on ${srv_host}:${srv_port} with $gguf_path"
     fi
@@ -601,6 +622,8 @@ eval_arm() {
     USE_MTP=0 \
     CONTROL_VECTOR_PATH="$cvec_path" \
     CONTROL_VECTOR_SCALE="$cvec_scale" \
+    CONTROL_VECTOR_LAYER_START="$cvec_layer_start" \
+    CONTROL_VECTOR_LAYER_END="$cvec_layer_end" \
     LLAMA_LOG="$_EVAL_ARM_LOG" \
     LLAMA_PID_FILE="$_EVAL_ARM_PID_FILE" \
       bash "$LLAMA_SERVER_SCRIPT" start
@@ -720,17 +743,16 @@ do_confirm() {
 
   log "confirm: outcome=${g2_outcome:-unknown} report_sha256=${g2_sha:-none}"
   echo ""
-  echo "=== home-dive admit-tier3 Handoff Command ==="
-  printf 'python3 -m home_dive.cli admit-tier3 \\\n'
-  printf '  --gate-g2-report "%s" \\\n' "$G2_REPORT_JSON"
-  printf '  --expected-g2-sha256 "%s"' "$g2_sha"
+  echo "=== WP13 Gate G2 Artifact Handoff Summary ==="
+  printf 'GATE_G2_REPORT="%s"\n' "$G2_REPORT_JSON"
+  printf 'EXPECTED_G2_SHA256="%s"\n' "$g2_sha"
   if [[ -f "$PATCH_RECEIPT_JSON" ]]; then
-    printf ' \\\n  --patch-receipt "%s"' "$PATCH_RECEIPT_JSON"
+    printf 'PATCH_RECEIPT="%s"\n' "$PATCH_RECEIPT_JSON"
   fi
   if [[ -f "$CVEC_MANIFEST_JSON" && -n "$cvec_sha" ]]; then
-    printf ' \\\n  --cvec-manifest "%s" \\\n  --expected-cvec-sha256 "%s"' "$CVEC_MANIFEST_JSON" "$cvec_sha"
+    printf 'CVEC_MANIFEST="%s"\n' "$CVEC_MANIFEST_JSON"
+    printf 'EXPECTED_CVEC_SHA256="%s"\n' "$cvec_sha"
   fi
-  printf '\n'
   maybe_mirror
 }
 
@@ -765,6 +787,10 @@ do_status() {
 
 do_print_plan() {
   validate_config
+  local cvec_layer_note=""
+  if [[ -n "$CONTROL_VECTOR_LAYER_START" && -n "$CONTROL_VECTOR_LAYER_END" ]]; then
+    cvec_layer_note=", layers=${CONTROL_VECTOR_LAYER_START}..${CONTROL_VECTOR_LAYER_END}"
+  fi
   cat <<EOF
 === WP13 Gate G2 Execution Plan (dry-run) ===
 REPO_ROOT             : $REPO_ROOT
@@ -781,7 +807,7 @@ SERVER_URL            : $SERVER_URL (manage=$MANAGE_LLAMA_SERVER, backend_ver=$L
 CANDIDATES            : base=$BASE_CANDIDATE_ID, patched=$PATCHED_CANDIDATE_ID
 G2_REPORT_JSON        : $G2_REPORT_JSON
 CVEC_MANIFEST_JSON    : $CVEC_MANIFEST_JSON
-CONTROL_VECTOR        : ${CONTROL_VECTOR_PATH:-<unset>} (scale=$CONTROL_VECTOR_SCALE)
+CONTROL_VECTOR        : ${CONTROL_VECTOR_PATH:-<unset>} (scale=${CONTROL_VECTOR_SCALE}${cvec_layer_note})
 EOF
 }
 
@@ -793,8 +819,8 @@ case "$ACTION" in
   patch-gguf) do_patch_gguf ;;
   export-cvec) do_export_cvec ;;
   prepare) do_prepare ;;
-  eval-base) eval_arm "$BASE_CANDIDATE_ID" "$BASE_GGUF" "" "$CONTROL_VECTOR_SCALE" ;;
-  eval-patched) eval_arm "$PATCHED_CANDIDATE_ID" "$PATCHED_GGUF" "$CONTROL_VECTOR_PATH" "$CONTROL_VECTOR_SCALE" ;;
+  eval-base) eval_arm "$BASE_CANDIDATE_ID" "$BASE_GGUF" "" "$CONTROL_VECTOR_SCALE" "" "" ;;
+  eval-patched) eval_arm "$PATCHED_CANDIDATE_ID" "$PATCHED_GGUF" "$CONTROL_VECTOR_PATH" "$CONTROL_VECTOR_SCALE" "$CONTROL_VECTOR_LAYER_START" "$CONTROL_VECTOR_LAYER_END" ;;
   confirm) do_confirm ;;
   mirror) do_mirror ;;
   status) do_status ;;
@@ -805,8 +831,8 @@ case "$ACTION" in
     do_patch_gguf
     do_export_cvec
     do_prepare
-    eval_arm "$BASE_CANDIDATE_ID" "$BASE_GGUF" "" "$CONTROL_VECTOR_SCALE"
-    eval_arm "$PATCHED_CANDIDATE_ID" "$PATCHED_GGUF" "$CONTROL_VECTOR_PATH" "$CONTROL_VECTOR_SCALE"
+    eval_arm "$BASE_CANDIDATE_ID" "$BASE_GGUF" "" "$CONTROL_VECTOR_SCALE" "" ""
+    eval_arm "$PATCHED_CANDIDATE_ID" "$PATCHED_GGUF" "$CONTROL_VECTOR_PATH" "$CONTROL_VECTOR_SCALE" "$CONTROL_VECTOR_LAYER_START" "$CONTROL_VECTOR_LAYER_END"
     do_confirm
     do_mirror
     ;;

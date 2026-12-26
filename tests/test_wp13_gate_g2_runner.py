@@ -453,6 +453,22 @@ def test_wp13_runner_syntax_help_and_fail_closed_validation(tmp_path: Path) -> N
     assert bad_scale.returncode != 0
     assert "Invalid CONTROL_VECTOR_SCALE" in bad_scale.stderr
 
+    for bad_layers, err_frag in (
+        ({"CONTROL_VECTOR_LAYER_START": "12"}, "must be set together"),
+        ({"CONTROL_VECTOR_LAYER_END": "19"}, "must be set together"),
+        (
+            {"CONTROL_VECTOR_LAYER_START": "abc", "CONTROL_VECTOR_LAYER_END": "19"},
+            "non-negative integers",
+        ),
+        (
+            {"CONTROL_VECTOR_LAYER_START": "20", "CONTROL_VECTOR_LAYER_END": "19"},
+            "must be <=",
+        ),
+    ):
+        proc = _run_script("print-plan", {"RUN_DIR": str(tmp_path / "r"), **bad_layers})
+        assert proc.returncode != 0
+        assert err_frag in proc.stderr
+
 
 def test_wp13_runner_print_plan_and_status(tmp_path: Path) -> None:
     run_dir = tmp_path / "plan_run"
@@ -469,6 +485,19 @@ def test_wp13_runner_print_plan_and_status(tmp_path: Path) -> None:
     assert "CONTROL_VECTOR" in plan.stdout
     assert "control_vector.gguf (scale=0.5)" in plan.stdout
     assert not run_dir.exists()
+
+    plan_layers = _run_script(
+        "print-plan",
+        {
+            "RUN_DIR": str(run_dir),
+            "CONTROL_VECTOR_PATH": str(tmp_path / "control_vector.gguf"),
+            "CONTROL_VECTOR_SCALE": "-0.5",
+            "CONTROL_VECTOR_LAYER_START": "12",
+            "CONTROL_VECTOR_LAYER_END": "19",
+        },
+    )
+    assert plan_layers.returncode == 0, plan_layers.stderr
+    assert "control_vector.gguf (scale=-0.5, layers=12..19)" in plan_layers.stdout
 
     st = _run_script("status", {"RUN_DIR": str(run_dir)})
     assert st.returncode == 0, st.stderr
@@ -670,7 +699,7 @@ def test_wp13_runner_end_to_end_with_mock_llama_server_and_drive_sync(tmp_path: 
         proc_patched = _run_script("eval-patched", env)
         assert proc_patched.returncode == 0, f"eval-patched failed:\n{proc_patched.stdout}\n{proc_patched.stderr}"
 
-        # Confirm Gate G2 + check home-dive admit-tier3 handoff output
+        # Confirm Gate G2 + check downstream artifact handoff output
         proc_conf = _run_script("confirm", env)
         assert proc_conf.returncode == 0, f"confirm failed:\n{proc_conf.stdout}\n{proc_conf.stderr}"
 
@@ -695,9 +724,12 @@ def test_wp13_runner_end_to_end_with_mock_llama_server_and_drive_sync(tmp_path: 
         expected_hidden_size=rows,
     )
 
-    assert "home_dive.cli admit-tier3" in proc_conf.stdout
-    assert g2_report["report_sha256"] in proc_conf.stdout
-    assert cvec_manifest["manifest_sha256"] in proc_conf.stdout
+    assert "=== WP13 Gate G2 Artifact Handoff Summary ===" in proc_conf.stdout
+    assert f'GATE_G2_REPORT="{run_dir / "wp13_gate_g2_report.json"}"' in proc_conf.stdout
+    assert f'EXPECTED_G2_SHA256="{g2_report["report_sha256"]}"' in proc_conf.stdout
+    assert f'PATCH_RECEIPT="{run_dir / "gguf_patch_apply_receipt.json"}"' in proc_conf.stdout
+    assert f'CVEC_MANIFEST="{run_dir / "cvec_bundle" / CVEC_MANIFEST_FILENAME}"' in proc_conf.stdout
+    assert f'EXPECTED_CVEC_SHA256="{cvec_manifest["manifest_sha256"]}"' in proc_conf.stdout
 
     # Verify Drive persistence mirrored receipts + cvec_bundle while excluding multi-GB models/*.gguf
     assert (drive_dir / "wp13_gate_g2_report.json").is_file()
@@ -805,6 +837,7 @@ def test_wp13_colab_notebook_nbformat_ast_presets_and_cli_parity() -> None:
     assert '"all"' in all_source
     assert "GATE_G2_REPORT" in all_source
     assert "CVEC_MANIFEST" in all_source
+    assert "Copy-Paste Downstream Artifact Handoff" in all_source
 
 
 def test_wp13_runner_timeouts_server_script_and_crash_mirror(tmp_path: Path) -> None:
@@ -993,8 +1026,9 @@ def test_wp13_runner_eval_arm_forwards_cvec_only_to_patched_arm(tmp_path: Path) 
     fake_launcher.write_text(
         "#!/usr/bin/env bash\n"
         "set -euo pipefail\n"
-        f'printf \'%s|%s|%s|%s|%s\\n\' "$1" "${{MODEL_ALIAS:-}}" "${{GGUF_PATH:-}}" '
-        f'"${{CONTROL_VECTOR_PATH:-}}" "${{CONTROL_VECTOR_SCALE:-}}" >> "{trace_file}"\n',
+        f'printf \'%s|%s|%s|%s|%s|%s|%s\\n\' "$1" "${{MODEL_ALIAS:-}}" "${{GGUF_PATH:-}}" '
+        f'"${{CONTROL_VECTOR_PATH:-}}" "${{CONTROL_VECTOR_SCALE:-}}" '
+        f'"${{CONTROL_VECTOR_LAYER_START:-}}" "${{CONTROL_VECTOR_LAYER_END:-}}" >> "{trace_file}"\n',
         encoding="utf-8",
     )
 
@@ -1007,6 +1041,8 @@ def test_wp13_runner_eval_arm_forwards_cvec_only_to_patched_arm(tmp_path: Path) 
             "PATCHED_GGUF": str(fake_gguf),
             "CONTROL_VECTOR_PATH": str(fake_cvec),
             "CONTROL_VECTOR_SCALE": "0.5",
+            "CONTROL_VECTOR_LAYER_START": "12",
+            "CONTROL_VECTOR_LAYER_END": "19",
             "SERVER_URL": srv.url,
             "MANAGE_LLAMA_SERVER": "1",
             "LLAMA_SERVER_SCRIPT": str(fake_launcher),
@@ -1030,11 +1066,283 @@ def test_wp13_runner_eval_arm_forwards_cvec_only_to_patched_arm(tmp_path: Path) 
     trace_lines = [line.split("|") for line in trace_file.read_text(encoding="utf-8").splitlines()]
     starts = [parts for parts in trace_lines if parts[0] == "start"]
     assert len(starts) == 2
-    # eval-base explicitly clears CONTROL_VECTOR_PATH so the baseline arm is never steered
+    # eval-base explicitly clears CONTROL_VECTOR_PATH and layer range so the baseline arm is never steered
     assert starts[0][1] == "q4_base"
     assert starts[0][3] == ""
-    # eval-patched forwards CONTROL_VECTOR_PATH and CONTROL_VECTOR_SCALE verbatim
+    assert starts[0][5] == ""
+    assert starts[0][6] == ""
+    # eval-patched forwards CONTROL_VECTOR_PATH, CONTROL_VECTOR_SCALE, and layer range verbatim
     assert starts[1][1] == "q4_pinned_q8"
     assert starts[1][3] == str(fake_cvec)
     assert starts[1][4] == "0.5"
+    assert starts[1][5] == "12"
+    assert starts[1][6] == "19"
+
+
+def test_run_llama_server_colab_drive_cache_shim_and_cvec_layer_range(tmp_path: Path) -> None:
+    llama_script = REPO_ROOT / "scripts" / "run_llama_server_colab.sh"
+
+    def _run_llama(action: str, extra_env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        env.update(extra_env)
+        return subprocess.run(
+            ["bash", str(llama_script), action],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+
+    # 1. print-cmd forwards negative scale and --control-vector-layer-range
+    cmd_ok = _run_llama(
+        "print-cmd",
+        {
+            "GGUF_PATH": "/models/model.gguf",
+            "CONTROL_VECTOR_PATH": "/models/cvec.gguf",
+            "CONTROL_VECTOR_SCALE": "-0.5",
+            "CONTROL_VECTOR_LAYER_START": "12",
+            "CONTROL_VECTOR_LAYER_END": "19",
+        },
+    )
+    assert cmd_ok.returncode == 0, cmd_ok.stderr
+    assert "--control-vector-scaled /models/cvec.gguf:-0.5" in cmd_ok.stdout
+    assert "--control-vector-layer-range 12 19" in cmd_ok.stdout
+
+    # 2. print-cmd fails closed on invalid scale or malformed layer range
+    for bad_env, expected_err in (
+        (
+            {
+                "GGUF_PATH": "/models/model.gguf",
+                "CONTROL_VECTOR_PATH": "/models/cvec.gguf",
+                "CONTROL_VECTOR_SCALE": "nan",
+            },
+            "Invalid CONTROL_VECTOR_SCALE",
+        ),
+        (
+            {
+                "GGUF_PATH": "/models/model.gguf",
+                "CONTROL_VECTOR_PATH": "/models/cvec.gguf",
+                "CONTROL_VECTOR_LAYER_START": "12",
+            },
+            "Both CONTROL_VECTOR_LAYER_START and CONTROL_VECTOR_LAYER_END",
+        ),
+        (
+            {
+                "GGUF_PATH": "/models/model.gguf",
+                "CONTROL_VECTOR_PATH": "/models/cvec.gguf",
+                "CONTROL_VECTOR_LAYER_START": "12",
+                "CONTROL_VECTOR_LAYER_END": "x",
+            },
+            "non-negative integers",
+        ),
+        (
+            {
+                "GGUF_PATH": "/models/model.gguf",
+                "CONTROL_VECTOR_PATH": "/models/cvec.gguf",
+                "CONTROL_VECTOR_LAYER_START": "20",
+                "CONTROL_VECTOR_LAYER_END": "19",
+            },
+            "must be <=",
+        ),
+    ):
+        proc = _run_llama("print-cmd", bad_env)
+        assert proc.returncode == 2
+        assert expected_err in proc.stderr
+
+    # 3. print-cmake-args honors CUDA_ARCH_OVERRIDE and CUDA_DRIVER_LIB_OVERRIDE
+    cmake_override = _run_llama(
+        "print-cmake-args",
+        {
+            "LLAMA_CPP_DIR": str(tmp_path / "llama.cpp"),
+            "CUDA_ARCH_OVERRIDE": "89",
+            "CUDA_DRIVER_LIB_OVERRIDE": "/opt/cuda/libcuda.so",
+        },
+    )
+    assert cmake_override.returncode == 0, cmake_override.stderr
+    assert "-DCMAKE_CUDA_ARCHITECTURES=89" in cmake_override.stdout
+    assert "-DCUDA_cuda_driver_LIBRARY=/opt/cuda/libcuda.so" in cmake_override.stdout
+    assert "-DCMAKE_LIBRARY_PATH=/opt/cuda" in cmake_override.stdout
+
+    # 4. libcuda.so.1 shim via ldconfig when no system libcuda.so exists
+    has_system_libcuda = any(
+        Path(p).exists()
+        for p in (
+            "/usr/lib/x86_64-linux-gnu/libcuda.so",
+            "/usr/lib64/libcuda.so",
+            "/usr/local/nvidia/lib64/libcuda.so",
+        )
+    )
+    if not has_system_libcuda:
+        fake_so1 = tmp_path / "fake_driver" / "libcuda.so.1"
+        fake_so1.parent.mkdir(parents=True)
+        fake_so1.write_bytes(b"ELF")
+        fake_bin = tmp_path / "fake_ldconfig_bin"
+        fake_bin.mkdir()
+        fake_ldconfig = fake_bin / "ldconfig"
+        fake_ldconfig.write_text(
+            f"#!/usr/bin/env bash\necho 'libcuda.so.1 (libc6,x86-64) => {fake_so1}'\n",
+            encoding="utf-8",
+        )
+        fake_ldconfig.chmod(0o755)
+        shim_dir = tmp_path / "cuda-shim"
+        cmake_shim = _run_llama(
+            "print-cmake-args",
+            {
+                "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
+                "LLAMA_CPP_DIR": str(tmp_path / "llama.cpp"),
+                "LLAMA_CUDA_SHIM_DIR": str(shim_dir),
+                "CUDA_ARCH_OVERRIDE": "75",
+                "CUDA_DRIVER_LIB_OVERRIDE": "",
+            },
+        )
+        assert cmake_shim.returncode == 0, cmake_shim.stderr
+        shim_link = shim_dir / "libcuda.so"
+        assert shim_link.is_symlink()
+        assert shim_link.resolve() == fake_so1.resolve()
+        assert f"-DCUDA_cuda_driver_LIBRARY={shim_link}" in cmake_shim.stdout
+        assert f"-DCMAKE_LIBRARY_PATH={shim_dir}" in cmake_shim.stdout
+
+    # 5. ensure restores cached Drive binary even when Drive mount strips +x (0o644)
+    drive_restore_dir = tmp_path / "drive_restore"
+    drive_restore_dir.mkdir()
+    cached_bin = drive_restore_dir / "llama-server-sm89"
+    cached_bin.write_text("#!/usr/bin/env bash\necho cached\n", encoding="utf-8")
+    cached_bin.chmod(0o644)
+    local_bin_restored = tmp_path / "local_restored" / "llama-server"
+    proc_restore = _run_llama(
+        "ensure",
+        {
+            "CUDA_ARCH_OVERRIDE": "89",
+            "LLAMA_BIN_LOCAL": str(local_bin_restored),
+            "LLAMA_DRIVE_CACHE_DIR": str(drive_restore_dir),
+            "LLAMA_DRIVE_MOUNT_ROOT": str(drive_restore_dir),
+        },
+    )
+    assert proc_restore.returncode == 0, proc_restore.stderr
+    assert local_bin_restored.is_file()
+    assert os.access(local_bin_restored, os.X_OK)
+
+    # 6. ensure cleans stale build-cuda, skips Drive write when unmounted or disabled,
+    #    and creates nested cache dir + writes binary when Drive mount root exists.
+    fake_cmake_bin = tmp_path / "fake_cmake_bin"
+    fake_cmake_bin.mkdir()
+    fake_cmake = fake_cmake_bin / "cmake"
+    fake_cmake.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        "if [[ \"${1:-}\" == \"--build\" ]]; then\n"
+        "  mkdir -p \"$2/bin\"\n"
+        "  printf '#!/usr/bin/env bash\\necho built\\n' > \"$2/bin/llama-server\"\n"
+        "  chmod +x \"$2/bin/llama-server\"\n"
+        "fi\n",
+        encoding="utf-8",
+    )
+    fake_cmake.chmod(0o755)
+
+    def _make_fake_repo(name: str) -> Path:
+        repo = tmp_path / name
+        (repo / ".git").mkdir(parents=True)
+        (repo / "build-cuda").mkdir(parents=True)
+        (repo / "build-cuda" / "stale_marker.txt").write_text("stale", encoding="utf-8")
+        return repo
+
+    # 6a. Unmounted Drive root -> no fake directory created; stale build-cuda removed
+    repo_unmounted = _make_fake_repo("llama_unmounted")
+    unmounted_root = tmp_path / "unmounted_drive"
+    unmounted_cache = unmounted_root / "llm-loop-fix" / "bin"
+    local_unmounted = tmp_path / "bin_unmounted" / "llama-server"
+    proc_unmounted = _run_llama(
+        "ensure",
+        {
+            "PATH": f"{fake_cmake_bin}:{os.environ.get('PATH', '')}",
+            "CUDA_ARCH_OVERRIDE": "89",
+            "CUDA_DRIVER_LIB_OVERRIDE": "/opt/cuda/libcuda.so",
+            "LLAMA_CPP_DIR": str(repo_unmounted),
+            "LLAMA_BIN_LOCAL": str(local_unmounted),
+            "LLAMA_DRIVE_MOUNT_ROOT": str(unmounted_root),
+            "LLAMA_DRIVE_CACHE_DIR": str(unmounted_cache),
+        },
+    )
+    assert proc_unmounted.returncode == 0, proc_unmounted.stderr
+    assert local_unmounted.is_file() and os.access(local_unmounted, os.X_OK)
+    assert not (repo_unmounted / "build-cuda" / "stale_marker.txt").exists()
+    assert not unmounted_root.exists()
+
+    # 6b. Empty LLAMA_DRIVE_CACHE_DIR disables Drive cache cleanly
+    repo_disabled = _make_fake_repo("llama_disabled")
+    local_disabled = tmp_path / "bin_disabled" / "llama-server"
+    proc_disabled = _run_llama(
+        "ensure",
+        {
+            "PATH": f"{fake_cmake_bin}:{os.environ.get('PATH', '')}",
+            "CUDA_ARCH_OVERRIDE": "89",
+            "CUDA_DRIVER_LIB_OVERRIDE": "/opt/cuda/libcuda.so",
+            "LLAMA_CPP_DIR": str(repo_disabled),
+            "LLAMA_BIN_LOCAL": str(local_disabled),
+            "LLAMA_DRIVE_CACHE_DIR": "",
+        },
+    )
+    assert proc_disabled.returncode == 0, proc_disabled.stderr
+    assert local_disabled.is_file() and os.access(local_disabled, os.X_OK)
+
+    # 6c. Mounted Drive root (even before nested llm-loop-fix/bin exists) caches built binary
+    repo_mounted = _make_fake_repo("llama_mounted")
+    mounted_root = tmp_path / "mounted_drive"
+    mounted_root.mkdir()
+    mounted_cache = mounted_root / "llm-loop-fix" / "bin"
+    local_mounted = tmp_path / "bin_mounted" / "llama-server"
+    proc_mounted = _run_llama(
+        "ensure",
+        {
+            "PATH": f"{fake_cmake_bin}:{os.environ.get('PATH', '')}",
+            "CUDA_ARCH_OVERRIDE": "89",
+            "CUDA_DRIVER_LIB_OVERRIDE": "/opt/cuda/libcuda.so",
+            "LLAMA_CPP_DIR": str(repo_mounted),
+            "LLAMA_BIN_LOCAL": str(local_mounted),
+            "LLAMA_DRIVE_MOUNT_ROOT": str(mounted_root),
+            "LLAMA_DRIVE_CACHE_DIR": str(mounted_cache),
+        },
+    )
+    assert proc_mounted.returncode == 0, proc_mounted.stderr
+    assert (mounted_cache / "llama-server-sm89").is_file()
+
+
+def test_wp14_colab_gguf_agent_runner_notebook_streaming_and_cvec_parity() -> None:
+    agent_nb_path = REPO_ROOT / "notebooks" / "colab_l4_gguf_agent_runner.ipynb"
+    assert agent_nb_path.is_file(), f"Missing WP14 Colab notebook: {agent_nb_path}"
+    nb_raw = agent_nb_path.read_text(encoding="utf-8")
+    nb = json.loads(nb_raw)
+    assert nb["nbformat"] == 4
+    assert isinstance(nb["nbformat_minor"], int) and nb["nbformat_minor"] >= 5
+
+    code_cells = [c for c in nb["cells"] if c["cell_type"] == "code"]
+    assert len(code_cells) >= 5
+    cell_sources = ["".join(c["source"]) for c in code_cells]
+    for idx, src in enumerate(cell_sources):
+        ast.parse(src, filename=f"{agent_nb_path.name}#cell_{idx}")
+
+    all_source = "\n".join(cell_sources)
+    secret_re = re.compile(
+        r"\b(?:hf_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+        r"|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9]{20,})\b"
+    )
+    assert secret_re.search(all_source) is None
+
+    # Cell 1 defines _run_streaming with merged stdout/stderr
+    assert "def _run_streaming(" in cell_sources[0]
+    assert "stderr=subprocess.STDOUT" in cell_sources[0]
+
+    # Cell 2 exposes optional control-vector layer range toggles
+    assert 'CONTROL_VECTOR_LAYER_START = ""' in cell_sources[1]
+    assert 'CONTROL_VECTOR_LAYER_END = ""' in cell_sources[1]
+
+    # Cell 3 streams llama-server startup and admit-llama-server and forwards layer range
+    cell3 = cell_sources[2]
+    assert '"CONTROL_VECTOR_LAYER_START": str(CONTROL_VECTOR_LAYER_START)' in cell3
+    assert '"CONTROL_VECTOR_LAYER_END": str(CONTROL_VECTOR_LAYER_END)' in cell3
+    assert "_run_streaming(" in cell3
+    assert "run_llama_server_colab.sh" in cell3
+    assert "admit-llama-server" in cell3
+    assert "subprocess.run(" not in cell3
+
 
