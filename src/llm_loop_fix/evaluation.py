@@ -325,10 +325,9 @@ def capture_run_prompt_contexts(
 
 def extract_math_answer(text: str) -> MathExtraction:
     """Match the pinned source's marker precedence and malformed-last-box rule."""
-    if not isinstance(text, str):
-        raise ValueError("response must be a string")
-    closed = "</think>" in text
-    answer_text = text.rsplit("</think>", 1)[-1].strip() if closed else text
+    from .records import split_after_last_thinking_close
+
+    closed, answer_text = split_after_last_thinking_close(text)
     marker = "\\boxed"
     position = answer_text.rfind(marker)
     if position < 0:
@@ -356,10 +355,13 @@ def extract_math_answer(text: str) -> MathExtraction:
 
 
 def extract_ifeval_response(text: str, *, thinking: bool) -> str:
+    from .records import split_after_last_thinking_close
+
     if not isinstance(text, str) or type(thinking) is not bool:
         raise ValueError("response must be a string and thinking must be a boolean")
-    if "</think>" in text:
-        return text.rsplit("</think>", 1)[-1].strip()
+    closed, after_close = split_after_last_thinking_close(text)
+    if closed:
+        return after_close
     return "" if thinking else text.strip()
 
 
@@ -368,11 +370,13 @@ _CODE_DEF_RE = re.compile(r"^\s*(?:def |class |import |from )", flags=re.MULTILI
 
 
 def extract_python_code(text: str, *, thinking: bool) -> tuple[str | None, str, bool]:
-    """Extract the final Python code block after </think> (or directly when thinking=False)."""
+    """Extract the final Python code block after </think> or [/THINK] (or directly when thinking=False)."""
+    from .records import split_after_last_thinking_close
+
     if not isinstance(text, str) or type(thinking) is not bool:
         raise ValueError("response must be a string and thinking must be a boolean")
-    closed = "</think>" in text
-    body = text.rsplit("</think>", 1)[-1].strip() if closed else ("" if thinking else text.strip())
+    closed, after_close = split_after_last_thinking_close(text)
+    body = after_close if closed else ("" if thinking else text.strip())
     if not body:
         return None, body, closed
     fenced = [m.group(1).strip("\r\n") for m in _CODE_FENCE_RE.finditer(body) if m.group(1).strip()]

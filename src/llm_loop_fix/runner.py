@@ -239,19 +239,30 @@ def _default_inspect_tokenizer(checkpoint_path: Path) -> dict[str, Any]:
     tokenizer = AutoTokenizer.from_pretrained(os.fspath(checkpoint_path), local_files_only=True, trust_remote_code=False)
     template = getattr(tokenizer, "chat_template", None)
     template_sha256 = hashlib.sha256(template.encode("utf-8")).hexdigest() if isinstance(template, str) else None
-    rendered = tokenizer.apply_chat_template(
-        [{"role": "user", "content": "What is 2 + 2?"}],
-        tokenize=False,
-        add_generation_prompt=True,
-        enable_thinking=True,
-    )
-    thinking_open = isinstance(rendered, str) and "<think>" in rendered and "</think>" not in rendered.rsplit("<think>", 1)[-1]
+    from .records import has_unclosed_thinking_prefix
+
+    try:
+        rendered = tokenizer.apply_chat_template(
+            [{"role": "user", "content": "What is 2 + 2?"}],
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=True,
+        )
+    except TypeError as exc:
+        if "enable_thinking" not in str(exc):
+            raise
+        rendered = tokenizer.apply_chat_template(
+            [{"role": "user", "content": "What is 2 + 2?"}],
+            tokenize=False,
+            add_generation_prompt=True,
+        )
+    thinking_open = has_unclosed_thinking_prefix(rendered)
     eos_ids: list[int] = []
     if isinstance(tokenizer.eos_token_id, int):
         eos_ids.append(tokenizer.eos_token_id)
     elif isinstance(tokenizer.eos_token_id, (list, tuple)):
         eos_ids.extend(int(t) for t in tokenizer.eos_token_id if isinstance(t, int))
-    for special in ("<|im_end|>", "<|endoftext|>"):
+    for special in ("<|im_end|>", "<|endoftext|>", "</s>"):
         token_id = tokenizer.convert_tokens_to_ids(special)
         if isinstance(token_id, int) and token_id >= 0 and token_id not in eos_ids:
             eos_ids.append(token_id)
@@ -347,7 +358,7 @@ def _vllm_runtime_kwargs(
 
 def _is_multimodal_checkpoint(checkpoint_path: Path) -> bool:
     """Return True when a local checkpoint config.json declares a vision/multimodal model."""
-    from .moe import QWEN_VLM_MODEL_TYPES
+    from .moe import SUPPORTED_VLM_MODEL_TYPES
 
     config_path = checkpoint_path / "config.json" if checkpoint_path.is_dir() else None
     if config_path is None or not config_path.is_file() or config_path.is_symlink():
@@ -360,7 +371,7 @@ def _is_multimodal_checkpoint(checkpoint_path: Path) -> bool:
         return False
     if isinstance(cfg.get("vision_config"), dict):
         return True
-    if str(cfg.get("model_type", "")) in QWEN_VLM_MODEL_TYPES:
+    if str(cfg.get("model_type", "")) in SUPPORTED_VLM_MODEL_TYPES:
         return True
     archs = cfg.get("architectures")
     if isinstance(archs, list) and any(

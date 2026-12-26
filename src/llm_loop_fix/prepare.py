@@ -193,19 +193,29 @@ def _build_local_tokenizer_renderer(
                 f"Tokenizer chat_template SHA-256 mismatch: expected {expected_chat_template_sha256}, observed {observed}"
             )
 
+    def _apply_template(messages: list[dict[str, str]], *, tokenize: bool, return_dict: bool | None = None) -> Any:
+        kwargs: dict[str, Any] = {
+            "tokenize": tokenize,
+            "add_generation_prompt": True,
+            "enable_thinking": enable_thinking,
+        }
+        if return_dict is not None:
+            kwargs["return_dict"] = return_dict
+        try:
+            return tokenizer.apply_chat_template(messages, **kwargs)
+        except TypeError as exc:
+            if "enable_thinking" not in str(exc):
+                raise
+            kwargs.pop("enable_thinking", None)
+            return tokenizer.apply_chat_template(messages, **kwargs)
+
     def render(prompt: str) -> tuple[tuple[int, ...], bool]:
+        from .records import has_unclosed_thinking_prefix
+
         messages = [{"role": "user", "content": prompt}]
-        rendered_text = tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True, enable_thinking=enable_thinking,
-        )
-        thinking_open = (
-            isinstance(rendered_text, str)
-            and "<think>" in rendered_text
-            and "</think>" not in rendered_text.rsplit("<think>", 1)[-1]
-        )
-        token_ids = tokenizer.apply_chat_template(
-            messages, tokenize=True, return_dict=False, add_generation_prompt=True, enable_thinking=enable_thinking,
-        )
+        rendered_text = _apply_template(messages, tokenize=False)
+        thinking_open = has_unclosed_thinking_prefix(rendered_text)
+        token_ids = _apply_template(messages, tokenize=True, return_dict=False)
         if isinstance(token_ids, dict) or hasattr(token_ids, "get"):
             token_ids = token_ids.get("input_ids")
         if not isinstance(token_ids, (list, tuple)) or not token_ids:

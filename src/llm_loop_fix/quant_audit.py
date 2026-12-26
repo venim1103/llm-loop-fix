@@ -179,15 +179,19 @@ def _try_import_numpy() -> Any | None:
 _LAYER_PREFIX_RE = re.compile(
     r"^(?:(?:model\.)?(?:language_model\.)?(?:model\.)?)?layers\.(\d+)\.(.+)$"
 )
-_EXPERT_LEAF_RE = re.compile(r"^mlp\.experts\.(\d+)\.(down_proj|gate_proj|up_proj)(?:\.weight)?$")
+_EXPERT_LEAF_RE = re.compile(
+    r"^(?:mlp|block_sparse_moe|feed_forward)\.experts\.(\d+)\.(down_proj|gate_proj|up_proj|w2|w1|w3)(?:\.weight)?$"
+)
 
 
 def hf_tensor_to_gguf_name(checkpoint_name: str) -> dict[str, Any]:
     """Map a HuggingFace safetensors weight key to its llama.cpp GGUF tensor name and regex.
 
-    Supports dense, VLM (`model.language_model.layers.*`), Gated DeltaNet
-    (`linear_attn.out_proj`), and MoE (`mlp.shared_expert.down_proj`,
-    `mlp.experts.<E>.down_proj`) checkpoints across Qwen2/3/3.5/3.6/3.8/4.
+    Supports dense, VLM (`model.language_model.layers.*`, `language_model.model.layers.*`),
+    Gated DeltaNet / GDP (`linear_attn.out_proj`, `gdp.out_proj`), Mistral/Mixtral
+    (`feed_forward.w2`, `attention.wo`, `block_sparse_moe.experts.<E>.w2`), and MoE /
+    NemoChonk (`mlp.shared_expert.down_proj`, `mlp.experts.<E>.down_proj`,
+    `routed_expert_down_proj` / `routed_expert_up_proj`) checkpoints across Qwen and Mistral.
     """
     if type(checkpoint_name) is not str or not checkpoint_name.strip():
         raise ValueError("checkpoint_name must be a nonempty string")
@@ -198,7 +202,14 @@ def hf_tensor_to_gguf_name(checkpoint_name: str) -> dict[str, Any]:
     layer_index: int | None = None
     family: str = "other"
 
-    if checkpoint_name in ("lm_head.weight", "lm_head"):
+    if checkpoint_name in (
+        "lm_head.weight",
+        "lm_head",
+        "model.lm_head.weight",
+        "language_model.lm_head.weight",
+        "language_model.model.lm_head.weight",
+        "output.weight",
+    ):
         gguf_name = "output.weight"
         family = "lm_head"
     elif checkpoint_name in (
@@ -206,6 +217,7 @@ def hf_tensor_to_gguf_name(checkpoint_name: str) -> dict[str, Any]:
         "model.language_model.embed_tokens.weight",
         "language_model.model.embed_tokens.weight",
         "embed_tokens.weight",
+        "tok_embeddings.weight",
     ):
         gguf_name = "token_embd.weight"
         family = "embedding"
@@ -218,18 +230,33 @@ def hf_tensor_to_gguf_name(checkpoint_name: str) -> dict[str, Any]:
                 "mlp.down_proj.weight": ("ffn_down.weight", "dense_mlp"),
                 "mlp.gate_proj.weight": ("ffn_gate.weight", "dense_mlp"),
                 "mlp.up_proj.weight": ("ffn_up.weight", "dense_mlp"),
+                "feed_forward.w2.weight": ("ffn_down.weight", "dense_mlp"),
+                "feed_forward.w1.weight": ("ffn_gate.weight", "dense_mlp"),
+                "feed_forward.w3.weight": ("ffn_up.weight", "dense_mlp"),
                 "mlp.shared_expert.down_proj.weight": ("ffn_down_shexp.weight", "shared_mlp"),
                 "mlp.shared_expert.gate_proj.weight": ("ffn_gate_shexp.weight", "shared_mlp"),
                 "mlp.shared_expert.up_proj.weight": ("ffn_up_shexp.weight", "shared_mlp"),
                 "mlp.shared_experts.down_proj.weight": ("ffn_down_shexp.weight", "shared_mlp"),
                 "mlp.shared_experts.gate_proj.weight": ("ffn_gate_shexp.weight", "shared_mlp"),
                 "mlp.shared_experts.up_proj.weight": ("ffn_up_shexp.weight", "shared_mlp"),
+                "feed_forward.shared_expert.down_proj.weight": ("ffn_down_shexp.weight", "shared_mlp"),
+                "feed_forward.shared_experts.down_proj.weight": ("ffn_down_shexp.weight", "shared_mlp"),
+                "mlp.routed_expert_down_proj.weight": ("ffn_latent_down.weight", "latent_moe"),
+                "mlp.routed_expert_up_proj.weight": ("ffn_latent_up.weight", "latent_moe"),
+                "feed_forward.routed_expert_down_proj.weight": ("ffn_latent_down.weight", "latent_moe"),
+                "feed_forward.routed_expert_up_proj.weight": ("ffn_latent_up.weight", "latent_moe"),
                 "self_attn.o_proj.weight": ("attn_output.weight", "attn"),
                 "self_attn.q_proj.weight": ("attn_q.weight", "attn"),
                 "self_attn.k_proj.weight": ("attn_k.weight", "attn"),
                 "self_attn.v_proj.weight": ("attn_v.weight", "attn"),
+                "attention.wo.weight": ("attn_output.weight", "attn"),
+                "attention.wq.weight": ("attn_q.weight", "attn"),
+                "attention.wk.weight": ("attn_k.weight", "attn"),
+                "attention.wv.weight": ("attn_v.weight", "attn"),
                 "linear_attn.out_proj.weight": ("ssm_out.weight", "gdn_attn"),
                 "linear_attn.in_proj_qkv.weight": ("ssm_in.weight", "gdn_attn"),
+                "gdp.out_proj.weight": ("ssm_out.weight", "gdn_attn"),
+                "mixer.out_proj.weight": ("ssm_out.weight", "gdn_attn"),
                 "mlp.experts.down_proj.weight": ("ffn_down_exps.weight", "routed_moe"),
                 "mlp.experts.down_proj": ("ffn_down_exps.weight", "routed_moe"),
                 "mlp.experts.gate_proj.weight": ("ffn_gate_exps.weight", "routed_moe"),
@@ -247,6 +274,9 @@ def hf_tensor_to_gguf_name(checkpoint_name: str) -> dict[str, Any]:
                         "down_proj": "ffn_down",
                         "gate_proj": "ffn_gate",
                         "up_proj": "ffn_up",
+                        "w2": "ffn_down",
+                        "w1": "ffn_gate",
+                        "w3": "ffn_up",
                     }[proj]
                     gguf_name = f"blk.{layer_index}.{gguf_stem}_exps.weight"
                     unfused_gguf_name = f"blk.{layer_index}.{gguf_stem}.{exp_id}.weight"

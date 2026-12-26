@@ -8,9 +8,11 @@ import torch.nn as nn
 
 from .detector import LoopAnalysis, detect_loop_onset
 from .moe import (
+    MISTRAL_VLM_MODEL_TYPES,
     OUTPUT_PROJECTION_SUFFIXES,
     QWEN_TEXT_MODEL_TYPES,
     QWEN_VLM_MODEL_TYPES,
+    SUPPORTED_TEXT_MODEL_TYPES,
     extract_routed_expert_index,
     is_routed_expert_module,
 )
@@ -18,6 +20,7 @@ from .records import GenerationRecord
 
 
 _QWEN_TEXT_MODEL_TYPES = QWEN_TEXT_MODEL_TYPES
+_SUPPORTED_TEXT_MODEL_TYPES = SUPPORTED_TEXT_MODEL_TYPES
 
 
 @dataclass(frozen=True)
@@ -66,7 +69,7 @@ class TrajectoryActivations:
 
 
 @dataclass(frozen=True)
-class QwenTextAdapter:
+class DecoderTextAdapter:
     """Declared canonical shape snapshot, not authenticated architecture/runtime behavior."""
 
     model_type: str
@@ -81,44 +84,53 @@ class QwenTextAdapter:
     backend: str = "pytorch_forward_hooks"
 
 
-def inspect_qwen_text_adapter(
+QwenTextAdapter = DecoderTextAdapter
+
+
+def _inspect_text_adapter_impl(
     model: nn.Module,
     *,
+    allowed_model_types: frozenset[str],
+    family_label: str,
     position_convention: Literal["observed_token", "predictive_next_token"] = "observed_token",
     target_suffixes: Tuple[str, ...] = OUTPUT_PROJECTION_SUFFIXES,
     include_routed_experts: bool = False,
     allow_multi_device: bool = False,
-) -> QwenTextAdapter:
-    """Validate an explicit Qwen text stack (dense or MoE) and return its canonical module/shape contract."""
+) -> DecoderTextAdapter:
     if type(position_convention) is not str or position_convention not in ("observed_token", "predictive_next_token"):
-        raise ValueError("Qwen text adapter requires an explicit supported position convention")
+        raise ValueError(f"{family_label} text adapter requires an explicit supported position convention")
     if type(include_routed_experts) is not bool:
         raise ValueError("include_routed_experts must be a boolean")
     if type(allow_multi_device) is not bool:
         raise ValueError("allow_multi_device must be a boolean")
     model_type = getattr(getattr(model, "config", None), "model_type", None)
-    if type(model_type) is not str or model_type not in _QWEN_TEXT_MODEL_TYPES:
-        raise ValueError("Qwen text adapter requires an explicit supported Qwen config.model_type")
+    if type(model_type) is not str or model_type not in allowed_model_types:
+        raise ValueError(f"{family_label} text adapter requires an explicit supported {family_label} config.model_type")
     layers = find_transformer_layers(model)
     if not layers:
-        raise ValueError("Qwen adapter requires nonempty canonical text layers")
+        raise ValueError(f"{family_label} adapter requires nonempty canonical text layers")
     canonical_modules = {id(module): name for name, module in model.named_modules()}
     layer_names = [canonical_modules[id(layer)] for layer in layers]
     layer_prefix = layer_names[0].rsplit(".", 1)[0] if "." in layer_names[0] else ""
-    allowed_prefixes = (
-        ("model.language_model.layers", "language_model.layers")
-        if model_type in QWEN_VLM_MODEL_TYPES
-        else ("model.layers", "layers")
-    )
+    if model_type in QWEN_VLM_MODEL_TYPES:
+        allowed_prefixes: Tuple[str, ...] = ("model.language_model.layers", "language_model.layers")
+    elif model_type in MISTRAL_VLM_MODEL_TYPES:
+        allowed_prefixes = (
+            "language_model.model.layers",
+            "model.language_model.layers",
+            "language_model.layers",
+        )
+    else:
+        allowed_prefixes = ("model.layers", "layers")
     if layer_prefix not in allowed_prefixes or layer_names != [f"{layer_prefix}.{index}" for index in range(len(layers))]:
-        raise ValueError("Qwen adapter requires registered canonical text layer paths")
+        raise ValueError(f"{family_label} adapter requires registered canonical text layer paths")
     projections = find_output_projections(
         model,
         target_suffixes=target_suffixes,
         include_routed_experts=include_routed_experts,
     )
     if not projections:
-        raise ValueError("Qwen text adapter requires at least one residual-writing output projection")
+        raise ValueError(f"{family_label} text adapter requires at least one residual-writing output projection")
     hidden_size: Optional[int] = None
     device_str: Optional[str] = None
     projection_shapes: Dict[str, Tuple[int, int]] = {}
@@ -127,12 +139,12 @@ def inspect_qwen_text_adapter(
     for name, (layer_idx, mod) in projections.items():
         weight = getattr(mod, "weight", None)
         if not isinstance(weight, torch.Tensor) or weight.ndim != 2 or weight.shape[0] <= 0 or weight.shape[1] <= 0:
-            raise ValueError(f"Qwen text adapter projection {name!r} has invalid 2D weight shape")
+            raise ValueError(f"{family_label} text adapter projection {name!r} has invalid 2D weight shape")
         out_features, in_features = int(weight.shape[0]), int(weight.shape[1])
         if hidden_size is None:
             hidden_size = out_features
         elif out_features != hidden_size:
-            raise ValueError("Qwen text adapter projections disagree on output hidden_size")
+            raise ValueError(f"{family_label} text adapter projections disagree on output hidden_size")
         mod_device = str(weight.device)
         if device_str is None:
             device_str = mod_device
@@ -140,12 +152,12 @@ def inspect_qwen_text_adapter(
             if allow_multi_device:
                 device_str = "multi_device"
             else:
-                raise ValueError("Qwen text adapter projections span inconsistent devices")
+                raise ValueError(f"{family_label} text adapter projections span inconsistent devices")
         projection_shapes[name] = (out_features, in_features)
         projection_layers[name] = layer_idx
         weight_dtypes[name] = str(weight.dtype)
     assert hidden_size is not None and device_str is not None
-    return QwenTextAdapter(
+    return DecoderTextAdapter(
         model_type=model_type,
         layer_prefix=layer_prefix,
         num_layers=len(layers),
@@ -155,6 +167,46 @@ def inspect_qwen_text_adapter(
         weight_dtypes=weight_dtypes,
         device=device_str,
         position_convention=position_convention,
+    )
+
+
+def inspect_decoder_text_adapter(
+    model: nn.Module,
+    *,
+    position_convention: Literal["observed_token", "predictive_next_token"] = "observed_token",
+    target_suffixes: Tuple[str, ...] = OUTPUT_PROJECTION_SUFFIXES,
+    include_routed_experts: bool = False,
+    allow_multi_device: bool = False,
+) -> DecoderTextAdapter:
+    """Validate an explicit Qwen or Mistral/NemoChonk text stack (dense or MoE) and return its canonical contract."""
+    return _inspect_text_adapter_impl(
+        model,
+        allowed_model_types=_SUPPORTED_TEXT_MODEL_TYPES,
+        family_label="Decoder",
+        position_convention=position_convention,
+        target_suffixes=target_suffixes,
+        include_routed_experts=include_routed_experts,
+        allow_multi_device=allow_multi_device,
+    )
+
+
+def inspect_qwen_text_adapter(
+    model: nn.Module,
+    *,
+    position_convention: Literal["observed_token", "predictive_next_token"] = "observed_token",
+    target_suffixes: Tuple[str, ...] = OUTPUT_PROJECTION_SUFFIXES,
+    include_routed_experts: bool = False,
+    allow_multi_device: bool = False,
+) -> DecoderTextAdapter:
+    """Validate an explicit Qwen text stack (dense or MoE) and return its canonical module/shape contract."""
+    return _inspect_text_adapter_impl(
+        model,
+        allowed_model_types=_QWEN_TEXT_MODEL_TYPES,
+        family_label="Qwen",
+        position_convention=position_convention,
+        target_suffixes=target_suffixes,
+        include_routed_experts=include_routed_experts,
+        allow_multi_device=allow_multi_device,
     )
 
 
@@ -186,6 +238,7 @@ def find_transformer_layers(model: nn.Module, *, allow_fallback: bool = True) ->
         raise ValueError("allow_fallback must be a boolean")
     paths = [
         "model.language_model.layers",
+        "language_model.model.layers",
         "language_model.layers",
         "model.layers",
         "transformer.h",
@@ -195,6 +248,7 @@ def find_transformer_layers(model: nn.Module, *, allow_fallback: bool = True) ->
     ]
     model_type = getattr(getattr(model, "config", None), "model_type", None)
     declared_qwen_vlm = type(model_type) is str and model_type in QWEN_VLM_MODEL_TYPES
+    declared_mistral_vlm = type(model_type) is str and model_type in MISTRAL_VLM_MODEL_TYPES
     declared_qwen_strict_text = type(model_type) is str and model_type in (
         "qwen3_5_text",
         "qwen3_5_moe_text",
@@ -202,8 +256,12 @@ def find_transformer_layers(model: nn.Module, *, allow_fallback: bool = True) ->
         "qwen4_moe_text",
     )
     declared_qwen = declared_qwen_vlm or declared_qwen_strict_text
+    declared_strict = declared_qwen or declared_mistral_vlm
+    strict_label = "Qwen3.5" if declared_qwen else str(model_type)
     if declared_qwen_vlm:
         paths = ["model.language_model.layers", "language_model.layers"]
+    elif declared_mistral_vlm:
+        paths = ["language_model.model.layers", "model.language_model.layers", "language_model.layers"]
     elif declared_qwen_strict_text:
         paths = ["model.layers", "layers"]
     for path in paths:
@@ -216,13 +274,13 @@ def find_transformer_layers(model: nn.Module, *, allow_fallback: bool = True) ->
                 found = False
                 break
         if found and isinstance(curr, (nn.ModuleList, list)):
-            if declared_qwen and (not isinstance(curr, nn.ModuleList) or not len(curr)
-                                  or any(not isinstance(layer, nn.Module) for layer in curr)):
-                raise ValueError("Declared Qwen3.5 text stack requires registered nonempty module layers")
+            if declared_strict and (not isinstance(curr, nn.ModuleList) or not len(curr)
+                                    or any(not isinstance(layer, nn.Module) for layer in curr)):
+                raise ValueError(f"Declared {strict_label} text stack requires registered nonempty module layers")
             return list(curr)
 
-    if declared_qwen:
-        raise ValueError("Declared Qwen3.5 text stack is missing or incompatible")
+    if declared_strict:
+        raise ValueError(f"Declared {strict_label} text stack is missing or incompatible")
     if not allow_fallback:
         raise ValueError("Could not locate a recognized transformer layer list without fallback.")
     # Legacy fallback: find the first ModuleList inside the model

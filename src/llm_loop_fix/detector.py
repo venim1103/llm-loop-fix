@@ -441,7 +441,7 @@ _PYTHON_ONELINER_RE = re.compile(
     re.IGNORECASE,
 )
 _XML_TOOL_LEAK_RE = re.compile(
-    r"</(?:parameter|function|tool_call)>|<tool_call>|<function=|<parameter=",
+    r"</(?:parameter|function|tool_call)>|<tool_call>|<function=|<parameter=|\[TOOL_CALLS\]",
     re.IGNORECASE,
 )
 _IDENT_COUNTER_RE = re.compile(r"([a-z_][a-z0-9_]*?)\d+\b")
@@ -823,8 +823,11 @@ def detect_agent_episode_loop(
                 _record_mode(mode, t_idx, f"[{label}] {detail}")
                 break
 
-        # Track XML tool-call leaks and malformed JSON tool calls as diagnostics
-        if any(_has_xml_tool_call_leak(call.arguments) for call in turn.tool_calls):
+        # Track XML / Mistral [TOOL_CALLS] tool-call leaks and malformed JSON tool calls as diagnostics
+        if (
+            (isinstance(turn.assistant_content, str) and bool(_XML_TOOL_LEAK_RE.search(turn.assistant_content)))
+            or any(_has_xml_tool_call_leak(call.arguments) for call in turn.tool_calls)
+        ):
             xml_leak_count += 1
         for call in turn.tool_calls:
             if isinstance(call.arguments, dict) and "_raw_invalid_json" in call.arguments:

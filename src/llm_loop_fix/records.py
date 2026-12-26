@@ -300,21 +300,57 @@ class ThinkingObservation:
             raise ValueError("complete closure requires an observed close and valid framing")
 
 
+_THINK_DELIMITER_PAIRS: tuple[tuple[str, str], ...] = (
+    ("<think>", "</think>"),
+    ("[THINK]", "[/THINK]"),
+)
+_THINK_MARKER_RE = re.compile(r"<think>|</think>|\[THINK\]|\[/THINK\]")
+_THINK_OPEN_TO_CLOSE: dict[str, str] = {"<think>": "</think>", "[THINK]": "[/THINK]"}
+
+
+def has_unclosed_thinking_prefix(text: str) -> bool:
+    """Return True when a rendered prompt ends inside an unclosed <think> or [THINK] block."""
+    if not isinstance(text, str):
+        return False
+    for open_tag, close_tag in _THINK_DELIMITER_PAIRS:
+        if open_tag in text and close_tag not in text.rsplit(open_tag, 1)[-1]:
+            return True
+    return False
+
+
+def split_after_last_thinking_close(text: str) -> tuple[bool, str]:
+    """Return (closed, text_after_final_close) for </think> or Mistral [/THINK] delimiters."""
+    if not isinstance(text, str):
+        raise ValueError("response must be a string")
+    best_end = -1
+    for _open_tag, close_tag in _THINK_DELIMITER_PAIRS:
+        pos = text.rfind(close_tag)
+        if pos >= 0:
+            end = pos + len(close_tag)
+            if end > best_end:
+                best_end = end
+    if best_end >= 0:
+        return True, text[best_end:].strip()
+    return False, text
+
+
 def _observe_thinking(text: str, required: bool, opening_from_prompt: bool | None) -> ThinkingObservation:
-    opened = "<think>" in text
-    closed = "</think>" in text
+    opened = "<think>" in text or "[THINK]" in text
+    closed = "</think>" in text or "[/THINK]" in text
     complete = malformed = None
     if opening_from_prompt is not None:
-        pending = opening_from_prompt
+        pending_close: str | None = "" if opening_from_prompt else None
         malformed = False
-        for marker in re.finditer(r"<think>|</think>", text):
-            if marker.group() == "<think>":
-                malformed = malformed or pending
-                pending = True
+        for marker in _THINK_MARKER_RE.finditer(text):
+            tok = marker.group()
+            if tok in _THINK_OPEN_TO_CLOSE:
+                malformed = malformed or (pending_close is not None)
+                pending_close = _THINK_OPEN_TO_CLOSE[tok]
             else:
-                malformed = malformed or not pending
-                pending = False
-        complete = closed and not pending and not malformed
+                if pending_close is None or (pending_close != "" and pending_close != tok):
+                    malformed = True
+                pending_close = None
+        complete = closed and pending_close is None and not malformed
     return ThinkingObservation(required, opening_from_prompt, opened, closed, complete, malformed)
 
 

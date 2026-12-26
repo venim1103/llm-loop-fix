@@ -9,8 +9,10 @@ Supports dense and Sparse MoE decoder architectures including:
 - Qwen3.5-35B-A3B / Qwen3.6 / Qwen3.8 / Qwen4 MoE hybrid models
   (`mlp.shared_expert.down_proj`, `self_attn.o_proj`, `linear_attn.out_proj`,
    plus fused 3D `mlp.experts.down_proj` detection)
-- Qwen2-MoE / Qwen3-MoE / Qwen3-Next / DeepSeek / Mixtral unfused MoE models
-  (`mlp.shared_expert.down_proj`, `mlp.experts.<e>.down_proj`, `block_sparse_moe.experts.<e>.w2`)
+- Mistral / Ministral / Ministral-3 (`mistral`, `ministral`, `ministral3`, `mistral3` VLM)
+  dense models (`mlp.down_proj`, `self_attn.o_proj`, `feed_forward.w2`, `attention.wo`)
+- Mixtral & Mistral 5 NemoChonk (`mixtral`, `nemochonk`) Sparse MoE / hybrid GDP models
+  (`mlp.shared_expert.down_proj`, `block_sparse_moe.experts.<e>.w2`, `mlp.experts.<e>.down_proj`)
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ OUTPUT_PROJECTION_SUFFIXES: tuple[str, ...] = (
     "c_proj",
     "out_proj",
     "w2",
+    "wo",
 )
 
 QWEN_VLM_MODEL_TYPES: frozenset[str] = frozenset(
@@ -75,10 +78,31 @@ QWEN_TEXT_MODEL_TYPES: frozenset[str] = frozenset(
     }
 )
 
+MISTRAL_VLM_MODEL_TYPES: frozenset[str] = frozenset(
+    {
+        "mistral3",
+        "nemochonk",
+    }
+)
+
+MISTRAL_TEXT_MODEL_TYPES: frozenset[str] = frozenset(
+    {
+        "mistral",
+        "ministral",
+        "ministral3",
+        "mistral3",
+        "mixtral",
+        "nemochonk",
+    }
+)
+
+SUPPORTED_VLM_MODEL_TYPES: frozenset[str] = QWEN_VLM_MODEL_TYPES | MISTRAL_VLM_MODEL_TYPES
+SUPPORTED_TEXT_MODEL_TYPES: frozenset[str] = QWEN_TEXT_MODEL_TYPES | MISTRAL_TEXT_MODEL_TYPES
+
 _SHARED_EXPERT_PARENTS: frozenset[str] = frozenset({"shared_expert", "shared_experts"})
 _ROUTED_EXPERT_PARENTS: frozenset[str] = frozenset({"experts", "routed_experts", "local_experts"})
 _MLP_PARENTS: tuple[str, ...] = ("mlp", "ffn", "feed_forward", "block_sparse_moe", "moe")
-_ATTN_PARENTS: tuple[str, ...] = ("attn", "attention")
+_ATTN_PARENTS: tuple[str, ...] = ("attn", "attention", "gdp", "mixer")
 
 
 def _strip_param_suffix(name: str) -> str:
@@ -175,9 +199,26 @@ def module_matches_target_family(module_name: str, target_family: str) -> bool:
     return False
 
 
+def _is_non_text_auxiliary_tensor(tensor_name: str) -> bool:
+    """Return True for MTP/NextN or multimodal vision/projector tensors outside the text decoder."""
+    lower = str(tensor_name).lower()
+    if lower.startswith(("mtp.", "visual.", "vision_tower.", "vision_encoder.", "multi_modal_projector.")):
+        return True
+    return any(
+        marker in lower
+        for marker in (
+            ".nextn.",
+            ".visual.",
+            ".vision_tower.",
+            ".vision_encoder.",
+            ".multi_modal_projector.",
+        )
+    )
+
+
 def is_checkpoint_mlp_writer_tensor(tensor_name: str) -> bool:
     """Return True for dense, shared-expert, unfused-expert, or fused-3D MLP writer tensors."""
-    if tensor_name.startswith("mtp."):
+    if _is_non_text_auxiliary_tensor(tensor_name):
         return False
     family = classify_residual_writer(tensor_name)
     return family in ("dense_mlp", "shared_mlp", "routed_expert")
@@ -197,7 +238,7 @@ def inspect_moe_checkpoint_layout(
     inferred_fused_experts: int | None = None
 
     for name, meta in tensors.items():
-        if name.startswith("mtp.") or ".visual." in name or name.startswith("visual."):
+        if _is_non_text_auxiliary_tensor(name):
             continue
         family = classify_residual_writer(name)
         shape = tuple(meta.get("shape", ())) if isinstance(meta, Mapping) else ()
@@ -370,6 +411,66 @@ MODEL_PRESETS: dict[str, ModelPreset] = {
         recommended_probe_device_map="auto",
         notes="Latest Dec 2026 Qwen4 MoE (DeltaNet + Qwen Sparse Attention + 256 routed + 1 shared + 20B PLE n-gram table = 57B total); requires qwen4_moe Transformers/vLLM and G4 96GB / high-RAM CPU offload.",
     ),
+    "mistralai/Ministral-3-3B-Reasoning-2512-BF16": ModelPreset(
+        repo_id="mistralai/Ministral-3-3B-Reasoning-2512-BF16",
+        slug="ministral3_3b_reasoning",
+        architecture="mistral3",
+        is_moe=False,
+        approx_bf16_gib=7.0,
+        approx_fp8_gib=4.0,
+        recommended_target_family="all",
+        recommended_vllm_quantization="",
+        recommended_probe_device_map="",
+        notes="Apache-2.0 3B dense Ministral 3 Reasoning VLM ([THINK]...[/THINK], 256K ctx); fits Colab L4 (24 GB) in strict BF16.",
+    ),
+    "mistralai/Ministral-3-8B-Reasoning-2512": ModelPreset(
+        repo_id="mistralai/Ministral-3-8B-Reasoning-2512",
+        slug="ministral3_8b_reasoning",
+        architecture="mistral3",
+        is_moe=False,
+        approx_bf16_gib=16.8,
+        approx_fp8_gib=9.0,
+        recommended_target_family="all",
+        recommended_vllm_quantization="auto_fp8",
+        recommended_probe_device_map="",
+        notes="Apache-2.0 8B dense Ministral 3 Reasoning VLM ([THINK]...[/THINK], 256K ctx); fits L4 (FP8/GGUF) or A100-40GB (BF16).",
+    ),
+    "mistralai/Ministral-3-14B-Reasoning-2512": ModelPreset(
+        repo_id="mistralai/Ministral-3-14B-Reasoning-2512",
+        slug="ministral3_14b_reasoning",
+        architecture="mistral3",
+        is_moe=False,
+        approx_bf16_gib=28.0,
+        approx_fp8_gib=15.0,
+        recommended_target_family="all",
+        recommended_vllm_quantization="auto_fp8",
+        recommended_probe_device_map="auto",
+        notes="Apache-2.0 14B dense Ministral 3 Reasoning VLM ([THINK]...[/THINK], 256K ctx); fits A100-40GB/80GB or L4 (GGUF).",
+    ),
+    "mistralai/Mistral-Nemo-Instruct-2407": ModelPreset(
+        repo_id="mistralai/Mistral-Nemo-Instruct-2407",
+        slug="mistral_nemo_12b",
+        architecture="mistral",
+        is_moe=False,
+        approx_bf16_gib=24.5,
+        approx_fp8_gib=13.0,
+        recommended_target_family="all",
+        recommended_vllm_quantization="auto_fp8",
+        recommended_probe_device_map="auto",
+        notes="Apache-2.0 12B classic dense Mistral decoder (non-thinking); fits A100-40GB (BF16) or L4 (FP8/GGUF).",
+    ),
+    "mistralai/NemoChonk-Nano-95B-A7B-Preview": ModelPreset(
+        repo_id="mistralai/NemoChonk-Nano-95B-A7B-Preview",
+        slug="nemochonk_nano_95b_a7b",
+        architecture="nemochonk",
+        is_moe=True,
+        approx_bf16_gib=190.0,
+        approx_fp8_gib=60.0,
+        recommended_target_family="all",
+        recommended_vllm_quantization="",
+        recommended_probe_device_map="auto",
+        notes="Dec 2026 Mistral 5 Nano Preview (95.2B total / 6.7B active, 32 GDP + 8 sparse attn + 28 latent MoE [512 routed MXFP4 + 1 shared] + 4 dense + Pixtral vision + blk.40 MTP; [THINK]...[/THINK]; Mistral 5 Ecosystem Open-Weight License). Native MXFP4+BF16 ~60 GiB needs 80-96 GB GPU + Mistral vLLM fork / HF conversion; GGUF (33-55 GiB) runs on llama-server with expert CPU offload.",
+    ),
 }
 
 
@@ -421,7 +522,7 @@ def detect_local_checkpoint_eos_token_ids(checkpoint_dir: str | _Path) -> tuple[
         except (OSError, UnicodeError, ValueError):
             tok_cfg = None
         if isinstance(tok_cfg, dict):
-            special_targets: set[str] = {"<|im_end|>", "<|endoftext|>", "<|eot_id|>"}
+            special_targets: set[str] = {"<|im_end|>", "<|endoftext|>", "<|eot_id|>", "</s>"}
             raw_eos = tok_cfg.get("eos_token")
             if isinstance(raw_eos, str) and raw_eos:
                 special_targets.add(raw_eos)
@@ -435,7 +536,7 @@ def detect_local_checkpoint_eos_token_ids(checkpoint_dir: str | _Path) -> tuple[
                         content = meta.get("content")
                         if isinstance(content, str) and content in special_targets:
                             by_content[content] = int(tid_str)
-                for preferred in ("<|im_end|>", "<|endoftext|>", "<|eot_id|>"):
+                for preferred in ("<|im_end|>", "<|endoftext|>", "<|eot_id|>", "</s>"):
                     if preferred in by_content:
                         _add(by_content[preferred])
                 for content, tid in sorted(by_content.items()):

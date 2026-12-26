@@ -93,6 +93,7 @@ _INLINE_TOOL_CALL_RE = re.compile(
     re.DOTALL,
 )
 _INLINE_THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
+_INLINE_MISTRAL_THINK_RE = re.compile(r"\[THINK\](.*?)\[/THINK\]", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -519,16 +520,24 @@ def _parse_chat_completion_turn(
     raw_content = str(message.get("content") or "")
     reasoning = str(message.get("reasoning_content") or "")
 
-    # If reasoning_content wasn't separated by server, extract inline <think>...</think>
-    if not reasoning and "<think>" in raw_content:
-        think_matches = _INLINE_THINK_RE.findall(raw_content)
-        if think_matches:
-            reasoning = "\n".join(think_matches)
-            raw_content = _INLINE_THINK_RE.sub("", raw_content).strip()
-        elif "</think>" not in raw_content:
-            # Unclosed thinking block
-            reasoning = raw_content.split("<think>", 1)[1]
-            raw_content = ""
+    # If reasoning_content wasn't separated by server, extract inline <think>...</think> or [THINK]...[/THINK]
+    if not reasoning:
+        if "<think>" in raw_content:
+            think_matches = _INLINE_THINK_RE.findall(raw_content)
+            if think_matches:
+                reasoning = "\n".join(think_matches)
+                raw_content = _INLINE_THINK_RE.sub("", raw_content).strip()
+            elif "</think>" not in raw_content:
+                reasoning = raw_content.split("<think>", 1)[1]
+                raw_content = ""
+        elif "[THINK]" in raw_content:
+            think_matches = _INLINE_MISTRAL_THINK_RE.findall(raw_content)
+            if think_matches:
+                reasoning = "\n".join(think_matches)
+                raw_content = _INLINE_MISTRAL_THINK_RE.sub("", raw_content).strip()
+            elif "[/THINK]" not in raw_content:
+                reasoning = raw_content.split("[THINK]", 1)[1]
+                raw_content = ""
 
     parsed_calls: list[TurnToolCall] = []
     raw_tool_calls = message.get("tool_calls")
