@@ -28,7 +28,6 @@ CONTROL_VECTOR_LAYER_END="${CONTROL_VECTOR_LAYER_END:-}"
 LLAMA_LOG="${LLAMA_LOG:-/content/llama_server.log}"
 LLAMA_PID_FILE="${LLAMA_PID_FILE:-/content/llama_server.pid}"
 SERVER_TIMEOUT="${SERVER_TIMEOUT:-1200}"
-PYTHON_BIN="${PYTHON_BIN:-python3}"
 
 detect_cuda_arch() {
     if [[ -n "${CUDA_ARCH_OVERRIDE:-}" ]]; then

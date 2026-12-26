@@ -64,7 +64,7 @@ jobs:
         run: >-
           python .github/scripts/run_with_annotations.py
           --title "Shellcheck (Python ${{ matrix.python }})" --
-          shellcheck .devcontainer/prepare-build.sh .devcontainer/gpu-ngc/check.sh scripts/run_wp02a_pilot.sh scripts/wsl_gpu_doctor.sh scripts/run_wp07_discovery.sh scripts/run_native_gpu.sh
+          shellcheck .devcontainer/prepare-build.sh .devcontainer/gpu-ngc/check.sh scripts/run_wp02a_pilot.sh scripts/wsl_gpu_doctor.sh scripts/run_wp07_discovery.sh scripts/run_native_gpu.sh scripts/run_llama_server_colab.sh scripts/run_wp13_gate_g2.sh
       - name: Offline Tiny-Model Smoke
         run: >-
           python .github/scripts/run_with_annotations.py
