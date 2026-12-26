@@ -411,17 +411,17 @@ MODEL_PRESETS: dict[str, ModelPreset] = {
         recommended_probe_device_map="auto",
         notes="Latest Dec 2026 Qwen4 MoE (DeltaNet + Qwen Sparse Attention + 256 routed + 1 shared + 20B PLE n-gram table = 57B total); requires qwen4_moe Transformers/vLLM and G4 96GB / high-RAM CPU offload.",
     ),
-    "mistralai/Ministral-3-3B-Reasoning-2512-BF16": ModelPreset(
-        repo_id="mistralai/Ministral-3-3B-Reasoning-2512-BF16",
+    "mistralai/Ministral-3-3B-Reasoning-2512": ModelPreset(
+        repo_id="mistralai/Ministral-3-3B-Reasoning-2512",
         slug="ministral3_3b_reasoning",
         architecture="mistral3",
         is_moe=False,
-        approx_bf16_gib=7.0,
-        approx_fp8_gib=4.0,
+        approx_bf16_gib=7.7,
+        approx_fp8_gib=4.2,
         recommended_target_family="all",
         recommended_vllm_quantization="",
         recommended_probe_device_map="",
-        notes="Apache-2.0 3B dense Ministral 3 Reasoning VLM ([THINK]...[/THINK], 256K ctx); fits Colab L4 (24 GB) in strict BF16.",
+        notes="Apache-2.0 3.8B (3.4B LM + 0.4B Pixtral vision) dense Ministral 3 Reasoning VLM ([THINK]...[/THINK], 256K ctx); ships native BF16 HF shards (~7.7 GiB) and fits Colab L4 (24 GB) in strict BF16.",
     ),
     "mistralai/Ministral-3-8B-Reasoning-2512": ModelPreset(
         repo_id="mistralai/Ministral-3-8B-Reasoning-2512",

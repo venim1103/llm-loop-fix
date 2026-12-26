@@ -113,6 +113,30 @@ def _canonical_json_bytes(payload: dict[str, Any]) -> bytes:
     ).encode("utf-8")
 
 
+def _resolve_hf_ignore_patterns(repo_files: list[str] | tuple[str, ...]) -> list[str]:
+    """Skip duplicate Mistral native consolidated*.safetensors when HF model*.safetensors exist.
+
+    Mistral HF repos (e.g. ``mistralai/Ministral-3-3B-Reasoning-2512``) ship both
+    HuggingFace-format ``model-00001-of-00002.safetensors`` + ``model.safetensors.index.json``
+    and a duplicate native Mistral ``consolidated.safetensors``. Downloading both doubles
+    disk usage and causes duplicate/mixed-schema shard conflicts during auditing and patching.
+    Repos that ship *only* ``consolidated*.safetensors`` keep them untouched.
+    """
+    top_level = {str(name).lstrip("./") for name in repo_files if "/" not in str(name).lstrip("./")}
+    has_hf_shards = (
+        "model.safetensors" in top_level
+        or "model.safetensors.index.json" in top_level
+        or any(name.startswith("model-") and name.endswith(".safetensors") for name in top_level)
+    )
+    has_consolidated = any(
+        name.startswith("consolidated") and name.endswith(".safetensors")
+        for name in top_level
+    )
+    if has_hf_shards and has_consolidated:
+        return ["consolidated*.safetensors", "consolidated.safetensors.index.json"]
+    return []
+
+
 def _default_fetch_base_checkpoint(repo_id: str, revision: str, dest_dir: Path) -> None:
     """Download a pinned Hugging Face model revision into a concrete local directory."""
     import inspect
@@ -122,7 +146,7 @@ def _default_fetch_base_checkpoint(repo_id: str, revision: str, dest_dir: Path) 
             f"Offline mode is active (HF_HUB_OFFLINE/TRANSFORMERS_OFFLINE=1) and base checkpoint is missing: {dest_dir}"
         )
     try:
-        from huggingface_hub import snapshot_download
+        from huggingface_hub import HfApi, snapshot_download
     except ImportError as exc:
         raise RuntimeError(
             "huggingface_hub is required to download the pinned base checkpoint automatically "
@@ -136,6 +160,13 @@ def _default_fetch_base_checkpoint(repo_id: str, revision: str, dest_dir: Path) 
     }
     if "local_dir_use_symlinks" in inspect.signature(snapshot_download).parameters:
         kwargs["local_dir_use_symlinks"] = False
+    try:
+        repo_files = HfApi().list_repo_files(repo_id=repo_id, revision=revision)
+        ignore_patterns = _resolve_hf_ignore_patterns(repo_files)
+        if ignore_patterns:
+            kwargs["ignore_patterns"] = ignore_patterns
+    except Exception:
+        pass
     snapshot_download(**kwargs)
 
 

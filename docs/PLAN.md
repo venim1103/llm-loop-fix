@@ -346,6 +346,19 @@ Owner: [agent_tasks.py](../src/llm_loop_fix/agent_tasks.py), [agent_harness.py](
 
 ## 4. Immediate Implementation Queue
 
+### WP15 Prospective Contract — First Live Mistral Target (`mistralai/Ministral-3-3B-Reasoning-2512`, Colab L4, 2026-12-26)
+
+- **Active outcome:** Test cross-architecture generalization of training-free weight-space loop repair on a non-Qwen reasoning model (`mistralai/Ministral-3-3B-Reasoning-2512`, `model_type: "mistral3"`, 26-layer `ministral3` dense 3.4B LM + 0.4B Pixtral vision, `[THINK]...[/THINK]`).
+- **Pinned inputs & rights:**
+  - Model: `mistralai/Ministral-3-3B-Reasoning-2512` (**Apache-2.0**, native BF16 HF shards `model-00001/00002-of-00002.safetensors`, `7.7 GiB`; `staging.py` skips duplicate native `consolidated.safetensors`; 40-char commit SHA recorded in `model_stage_receipt.json` on first stage).
+  - Benchmark: `zwhe99/DeepMath-103K` (**MIT**, `difficulty=5.0..7.5`, `DEEPMATH_SHARD_COUNT=1`, disjoint `DIAG_COUNT=32`, `DEV_COUNT=16`, `CONF_COUNT=32`, `SAMPLES_PER_ITEM=2`) — fallback to `openai/gsm8k` (**MIT**) only if DeepMath `5.0..7.5` has zero solvable headroom (`<10%` base accuracy).
+  - Clean preservation corpus: built-in 32-item MIT corpus (`CLEAN_PROFILE=v1_thinking` first since `Ministral-3-3B-Reasoning-2512` is a pure-reasoning checkpoint; strict-BF16 clean PPL + accuracy + usability gates unchanged).
+- **Hardware, resource, token & attempt caps:**
+  - GPU: Google Colab `NVIDIA L4` (24 GB VRAM, native BF16, `COMPUTE_MODE=strict-bf16`, `VLLM_QUANTIZATION=""`, `VLLM_KV_CACHE_DTYPE="auto"`, `GPU_MEM_UTIL=0.88`, `ENFORCE_EAGER=False`, `CHUNK_SIZE=32`, `EARLY_STOP_LOOP=True` on diag/dev only).
+  - Disk/RAM: `<= 25 GiB` ephemeral SSD (`7.7 GiB` base + `<= 1` active trial checkpoint via `CLEANUP_POLICY=prune_controls_immediately`); `<= 22 GiB` VRAM; `max_model_len=34816`, `max_new_tokens=32768`.
+  - Wall-time & attempt cap: `<= 2.5 h` wall time, `<= 1` discovery sweep (`ALPHAS="1.5,2.5,3.5"`, `TOP_K_MATRICES=2`, `TOP_K_COLUMNS=64`, `TARGET_FAMILY="all"`, `CONTROLS_SCOPE="selected_only"`). Stop on OOM, invalid identity, or `abstained_at_localization` / `development_no_patch` / `confirmation_no_patch` (all valid no-edit outcomes).
+- **Outputs, retention & cleanup:** Compact receipts/JSONLs/HTML dashboard mirrored to Google Drive (`llm-loop-fix/ministral3_3b_deepmath_r1`); raw `.safetensors` stay on ephemeral `/content` SSD and unvalidated trial shards are pruned automatically; if WP07 reaches `outcome: confirmed`, auto-export compact WP09 `validated_patch/patch_slices.safetensors` (`EXPORT_VALIDATED_PATCH=True`), which unlocks an optional separately-budgeted WP13 `unsloth/Ministral-3-3B-Reasoning-2512-GGUF` Gate G2 follow-up.
+
 ### Deep review and WP02a / P1-2 / P1-3 engineering increments (2026-12-04)
 
 Following the 2026-12-04 deep review ([REVIEW.md Section 10][deep-review]), three

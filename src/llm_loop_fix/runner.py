@@ -381,11 +381,32 @@ def _is_multimodal_checkpoint(checkpoint_path: Path) -> bool:
     return False
 
 
+def _read_checkpoint_model_type(checkpoint_path: Path) -> str:
+    config_path = checkpoint_path / "config.json" if checkpoint_path.is_dir() else None
+    if config_path is None or not config_path.is_file() or config_path.is_symlink():
+        return ""
+    try:
+        cfg = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return ""
+    if not isinstance(cfg, dict):
+        return ""
+    return str(cfg.get("model_type", ""))
+
+
+def _is_mistral_checkpoint(checkpoint_path: Path) -> bool:
+    """Return True when a local checkpoint config.json declares a Mistral/Mixtral/NemoChonk model."""
+    from .moe import MISTRAL_TEXT_MODEL_TYPES
+
+    return _read_checkpoint_model_type(checkpoint_path) in MISTRAL_TEXT_MODEL_TYPES
+
+
 def _vllm_text_only_kwargs(checkpoint_path: Path, llm_cls: Any) -> dict[str, Any]:
-    """Return safe text-only vLLM kwargs for multimodal checkpoints (e.g. Qwen3.5 VLM)."""
+    """Return safe text-only vLLM kwargs for multimodal checkpoints (e.g. Qwen3.5 / Mistral3 VLMs)."""
     if not _is_multimodal_checkpoint(checkpoint_path):
         return {}
     import inspect
+    from .moe import MISTRAL_VLM_MODEL_TYPES
 
     supported: set[str] = set()
     try:
@@ -399,6 +420,9 @@ def _vllm_text_only_kwargs(checkpoint_path: Path, llm_cls: Any) -> dict[str, Any
     except Exception:
         pass
     if "limit_mm_per_prompt" in supported:
+        # Pixtral / Mistral3 / NemoChonk VLMs register image-only vision (no video modality).
+        if _read_checkpoint_model_type(checkpoint_path) in MISTRAL_VLM_MODEL_TYPES:
+            return {"limit_mm_per_prompt": {"image": 0}}
         return {"limit_mm_per_prompt": {"image": 0, "video": 0}}
     return {}
 
@@ -437,13 +461,24 @@ def _default_run_vllm_probe(
     from vllm import LLM, SamplingParams
 
     tokenizer = AutoTokenizer.from_pretrained(os.fspath(checkpoint_path), local_files_only=True, trust_remote_code=False)
-    prompt_token_ids = tokenizer.apply_chat_template(
-        [{"role": "user", "content": "Reply with the number 4 inside \\boxed{4}."}],
-        tokenize=True,
-        return_dict=False,
-        add_generation_prompt=True,
-        enable_thinking=True,
-    )
+    probe_messages = [{"role": "user", "content": "Reply with the number 4 inside \\boxed{4}."}]
+    try:
+        prompt_token_ids = tokenizer.apply_chat_template(
+            probe_messages,
+            tokenize=True,
+            return_dict=False,
+            add_generation_prompt=True,
+            enable_thinking=True,
+        )
+    except TypeError as exc:
+        if "enable_thinking" not in str(exc):
+            raise
+        prompt_token_ids = tokenizer.apply_chat_template(
+            probe_messages,
+            tokenize=True,
+            return_dict=False,
+            add_generation_prompt=True,
+        )
     if isinstance(prompt_token_ids, dict) or hasattr(prompt_token_ids, "get"):
         prompt_token_ids = prompt_token_ids.get("input_ids")
     llm_kwargs: dict[str, Any] = {
@@ -468,13 +503,16 @@ def _default_run_vllm_probe(
         llm_kwargs["enforce_eager"] = True
     llm = LLM(**llm_kwargs)
     try:
-        sampling = SamplingParams(
-            n=1,
-            temperature=0.0,
-            max_tokens=probe_max_tokens,
-            stop_token_ids=list(expected_eos_token_ids),
-            ignore_eos=False,
-        )
+        sampling_args: dict[str, Any] = {
+            "n": 1,
+            "temperature": 0.0,
+            "max_tokens": probe_max_tokens,
+            "stop_token_ids": list(expected_eos_token_ids),
+            "ignore_eos": False,
+        }
+        if _is_mistral_checkpoint(checkpoint_path):
+            sampling_args["skip_special_tokens"] = False
+        sampling = SamplingParams(**sampling_args)
         outputs = llm.generate(prompts=[{"prompt_token_ids": list(prompt_token_ids)}], sampling_params=sampling)
         completion = outputs[0].outputs[0]
         return {
@@ -871,19 +909,24 @@ def _build_default_vllm_batch_fn(
         and all(hasattr(engine, attr) for attr in ("add_request", "step", "abort_request", "has_unfinished_requests"))
     )
 
+    preserve_special_tokens = _is_mistral_checkpoint(model_path)
+
     def generate_chunk(
         requests: tuple[tuple[EvaluationItem, str, tuple[int, ...]], ...],
         sampling_kwargs: dict[str, Any],
     ) -> tuple[_BoundVllmOutput, ...]:
+        effective_sampling = dict(sampling_kwargs)
+        if preserve_special_tokens and "skip_special_tokens" not in effective_sampling:
+            effective_sampling["skip_special_tokens"] = False
         if can_stream_abort and early_stop_loop is not None:
             return _run_vllm_chunk_with_early_stop(
                 engine,
                 SamplingParams,
                 requests,
-                sampling_kwargs,
+                effective_sampling,
                 early_stop_loop,
             )
-        params = SamplingParams(**sampling_kwargs)
+        params = SamplingParams(**effective_sampling)
         prompts = [{"prompt_token_ids": list(prompt_ids)} for _, _, prompt_ids in requests]
         raw_outputs = llm.generate(prompts=prompts, sampling_params=params)
         if len(raw_outputs) != len(requests):

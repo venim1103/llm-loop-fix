@@ -45,7 +45,12 @@ from llm_loop_fix.records import (
     has_unclosed_thinking_prefix,
     split_after_last_thinking_close,
 )
-from llm_loop_fix.runner import _is_multimodal_checkpoint
+from llm_loop_fix.runner import (
+    _is_mistral_checkpoint,
+    _is_multimodal_checkpoint,
+    _vllm_text_only_kwargs,
+)
+from llm_loop_fix.staging import _resolve_hf_ignore_patterns
 
 
 def test_mistral_and_nemochonk_taxonomy_presets_and_eos(tmp_path: Path) -> None:
@@ -55,7 +60,7 @@ def test_mistral_and_nemochonk_taxonomy_presets_and_eos(tmp_path: Path) -> None:
     assert MISTRAL_VLM_MODEL_TYPES <= SUPPORTED_VLM_MODEL_TYPES
 
     for repo_id, expected_arch, expected_moe in (
-        ("mistralai/Ministral-3-3B-Reasoning-2512-BF16", "mistral3", False),
+        ("mistralai/Ministral-3-3B-Reasoning-2512", "mistral3", False),
         ("mistralai/Ministral-3-8B-Reasoning-2512", "mistral3", False),
         ("mistralai/Ministral-3-14B-Reasoning-2512", "mistral3", False),
         ("mistralai/Mistral-Nemo-Instruct-2407", "mistral", False),
@@ -299,11 +304,55 @@ def test_mistral_mixtral_and_nemochonk_gguf_mapping_and_mxfp4_passthrough(tmp_pa
 
 
 def test_runner_multimodal_checkpoint_detection_for_mistral_and_nemochonk(tmp_path: Path) -> None:
-    for model_type, expected_mm in (("mistral3", True), ("nemochonk", True), ("mistral", False)):
+    class _FakeLLMWithMM:
+        def __init__(self, model: str, limit_mm_per_prompt=None):
+            self.model = model
+            self.limit_mm_per_prompt = limit_mm_per_prompt
+
+    for model_type, expected_mm, expected_mistral, expected_mm_kwargs in (
+        ("mistral3", True, True, {"limit_mm_per_prompt": {"image": 0}}),
+        ("nemochonk", True, True, {"limit_mm_per_prompt": {"image": 0}}),
+        ("mistral", False, True, {}),
+        ("qwen3_5", True, False, {"limit_mm_per_prompt": {"image": 0, "video": 0}}),
+    ):
         d = tmp_path / f"ckpt_{model_type}"
         d.mkdir()
         (d / "config.json").write_text(json.dumps({"model_type": model_type}), encoding="utf-8")
         assert _is_multimodal_checkpoint(d) is expected_mm
+        assert _is_mistral_checkpoint(d) is expected_mistral
+        assert _vllm_text_only_kwargs(d, _FakeLLMWithMM) == expected_mm_kwargs
+
+
+def test_staging_skips_duplicate_consolidated_safetensors_when_hf_shards_exist() -> None:
+    # Ministral-3-3B-Reasoning-2512 ships both HF shards and duplicate native consolidated.safetensors
+    dual_files = [
+        "config.json",
+        "consolidated.safetensors",
+        "model-00001-of-00002.safetensors",
+        "model-00002-of-00002.safetensors",
+        "model.safetensors.index.json",
+        "params.json",
+        "tekken.json",
+        "tokenizer.json",
+    ]
+    assert _resolve_hf_ignore_patterns(dual_files) == [
+        "consolidated*.safetensors",
+        "consolidated.safetensors.index.json",
+    ]
+    # Native-only Mistral/NemoChonk repos with no HF shards must NOT ignore consolidated shards
+    native_only = ["params.json", "consolidated-00001-of-00008.safetensors", "tekken.json"]
+    assert _resolve_hf_ignore_patterns(native_only) == []
+    # Standard HF-only repos have no ignore patterns
+    hf_only = ["config.json", "model.safetensors", "tokenizer.json"]
+    assert _resolve_hf_ignore_patterns(hf_only) == []
+
+
+def test_colab_runner_notebook_exposes_ministral3_3b_preset_and_mistral_common() -> None:
+    nb_path = Path(__file__).resolve().parents[1] / "notebooks" / "colab_l4_a100_runner.ipynb"
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    all_src = "\n".join("".join(cell.get("source", [])) for cell in nb["cells"])
+    assert "mistralai/Ministral-3-3B-Reasoning-2512" in all_src
+    assert "mistral-common>=1.8.6" in all_src
 
 
 def test_decoder_text_adapter_for_mistral_mistral3_mixtral_and_nemochonk() -> None:
