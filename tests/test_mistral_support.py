@@ -457,3 +457,12 @@ def test_decoder_text_adapter_for_mistral_mistral3_mixtral_and_nemochonk() -> No
         "model.language_model.layers.0.mlp.shared_expert.down_proj",
     }
     assert torch.is_tensor(nemochonk.model.language_model.layers[0].gdp.out_proj.weight)
+
+    # 5. Mistral3 runtime-to-checkpoint prefix aliasing (model.language_model.* <-> language_model.model.*)
+    from llm_loop_fix.manifest import _canonical_target_aliases
+
+    rt_name = "model.language_model.layers.25.mlp.down_proj.weight"
+    ckpt_name = "language_model.model.layers.25.mlp.down_proj.weight"
+    assert ckpt_name in _canonical_target_aliases(rt_name)
+    assert rt_name in _canonical_target_aliases(ckpt_name)
+    assert ckpt_name in _canonical_target_aliases("model.layers.25.mlp.down_proj.weight")

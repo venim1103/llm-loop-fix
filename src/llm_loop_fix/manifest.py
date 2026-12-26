@@ -1240,19 +1240,42 @@ def _canonical_target_aliases(runtime_name: str) -> tuple[str, ...]:
     aliases: list[str] = [runtime_name]
     if runtime_name.startswith("model.layers."):
         suffix = runtime_name[len("model."):]
-        aliases.extend((f"model.language_model.{suffix}", f"language_model.{suffix}"))
+        aliases.extend((
+            f"model.language_model.{suffix}",
+            f"language_model.model.{suffix}",
+            f"language_model.{suffix}",
+        ))
     elif runtime_name.startswith("layers."):
         aliases.extend((
             f"model.{runtime_name}",
             f"model.language_model.{runtime_name}",
+            f"language_model.model.{runtime_name}",
             f"language_model.{runtime_name}",
         ))
     elif runtime_name.startswith("model.language_model."):
         suffix = runtime_name[len("model.language_model."):]
-        aliases.extend((f"model.{suffix}", f"language_model.{suffix}", suffix))
+        aliases.extend((
+            f"language_model.model.{suffix}",
+            f"model.{suffix}",
+            f"language_model.{suffix}",
+            suffix,
+        ))
+    elif runtime_name.startswith("language_model.model."):
+        suffix = runtime_name[len("language_model.model."):]
+        aliases.extend((
+            f"model.language_model.{suffix}",
+            f"model.{suffix}",
+            f"language_model.{suffix}",
+            suffix,
+        ))
     elif runtime_name.startswith("language_model."):
         suffix = runtime_name[len("language_model."):]
-        aliases.extend((f"model.{runtime_name}", f"model.{suffix}", suffix))
+        aliases.extend((
+            f"model.{runtime_name}",
+            f"language_model.model.{suffix}",
+            f"model.{suffix}",
+            suffix,
+        ))
     return tuple(dict.fromkeys(aliases))
 
 
