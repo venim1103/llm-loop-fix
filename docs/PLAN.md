@@ -1,6 +1,6 @@
 # Roadmap and Step-by-Step Execution Guide
 
-Revision: 2026-12-23 (`locally_reproduced` through WP07 + live WP08/WP09 exact-patch
+Revision: 2026-12-27 (`locally_reproduced` through WP07 + live WP08/WP09 exact-patch
 exports on **2 models & 2 open-licensed benchmarks** — **`Qwen/Qwen3.5-0.8B` MIT GSM8K
 R9 (`+25.00 pp`, `p=0.000244`) & R10 (`+18.75 pp`, `p=0.0051`, `257.7 KiB` WP09 patch)**
 and **`Qwen/Qwen3.5-2B` MIT DeepMath-103K R3 (`+18.75 pp`, `p=0.0100`, clean acc `+6.25 pp`,
@@ -12,37 +12,46 @@ PPL `0.9818×`, `513.7 KiB` WP09 patch)** — plus live WP10 speedups/FP8/Sparse
 `Qwen3.5-2B-Q6_K` (`+4.69 pp`, `25.0%` BF16 retention, `0.9823×` clean PPL) with surgical `Q8_0`
 pinning (both fail-closed `rejected_quant_survival`, `0/256` usable wrong answers, ruling out
 4-bit weight noise alone as the cause of the `~75%` vs `59.4%` `llama-server` cap-hit jump)**,
-and live **WP14 `llama-server` Q6_K OpenCode coding-agent root-cause isolation
+live **WP14 `llama-server` Q6_K OpenCode coding-agent root-cause isolation
 (`repeat_penalty=1.2 -> 1.0`, MTP ON, verified at `0K` & `~186K` — principled no-weight-edit
-resolution)**; WP13 `cvec` runtime steering and chunked-prefill probing (`231efed`) remain
-`implemented_unvalidated`; historical receipts keep their original dates).
+resolution)**, and live **WP15 first non-Qwen (Mistral3) cross-architecture discovery run
+(`mistralai/Ministral-3-3B-Reasoning-2512` strict BF16 on MIT DeepMath `5.0..7.5`, Colab L4:
+localized `#1 L25.mlp.down_proj + #2 L25.self_attn.o_proj`, `0/96` cap hits, `targeted_a1p5`
+`+9.38 pp` `+5/-2` / `0.9655×` PPL narrowly missed `5%` dev reg cap -> `development_no_patch`,
+confirmation unspent)**; offline NemoChonk/Mixtral support, WP13 `cvec` generation steering,
+and chunked-prefill probing (`231efed`) remain `implemented_unvalidated`; historical receipts
+keep their original dates).
 
 **Execution state: WP02a pilot, Step-2 `p50c` clean calibration, WP05–WP07 empirical
 confirmation (`3` `confirmed` passes across `Qwen3.5-0.8B` GSM8K & `Qwen3.5-2B` DeepMath-103K),
 WP08/WP09 live compact BF16 exact-patch exports (`257.7 KiB` & `513.7 KiB`), WP10 speedups +
 Sparse MoE localization, WP11 hard-math benchmarks, WP12 custom-model + BigCodeBench + Qwen3-1.7B
 pipelines, WP13 live L4 `llama-server` Gate G2 GGUF quantization-survival tests (`Qwen3.5-2B`
-`Q4_K_M` & `Q6_K` + `Q8_0` pinning -> both `rejected_quant_survival`), and WP14 live L4
-`llama-server` Q6_K OpenCode baseline + `repeat_penalty`/MTP ablations are live-verified on Colab
-L4/A100 GPUs (monolithic CLI `run` remains disabled; chunked-prefill probing in `231efed` and
-WP13 `cvec` runtime steering remain `implemented_unvalidated`).**
+`Q4_K_M` & `Q6_K` + `Q8_0` pinning -> both `rejected_quant_survival`), WP14 live L4
+`llama-server` Q6_K OpenCode baseline + `repeat_penalty`/MTP ablations, and WP15 first live L4
+Mistral3 (`mistralai/Ministral-3-3B-Reasoning-2512`) discovery pipeline are live-verified on Colab
+L4/A100 GPUs (monolithic CLI `run` remains disabled; offline NemoChonk/Mixtral support,
+chunked-prefill probing in `231efed`, and WP13 `cvec` generation steering remain
+`implemented_unvalidated`).**
 Follow [section 4][live-queue] for the active queue and multi-size scaling ladder.
 Closed hard budgets and historical constraints remain unchanged.
 
-**Current milestone (WP13 Gate G2 live `Q4_K_M` & `Q6_K` GGUF runs both completed as
-`rejected_quant_survival`, falsifying 4-bit weight drift as the sole bottleneck; WP14 OpenCode
-`llama-server` Q6_K root cause isolated): `3` end-to-end WP07 `outcome: confirmed` passes (`0.8B`
-GSM8K R9/R10 & `2B` DeepMath R3), `2` live WP09 compact BF16 exact patches (`257.7 KiB` &
-`513.7 KiB`), WP13 `Qwen3.5-2B` `Q4_K_M` & `Q6_K` Gate G2 (`rejected_quant_survival`), and WP14
-`0K`/`~186K` `repeat_penalty=1.2 -> 1.0` config-fix verification are locally reproduced.**
+**Current milestone (WP15 first live Mistral3 discovery run on `mistralai/Ministral-3-3B-Reasoning-2512`
+completed cleanly as `development_no_patch`; WP13 Gate G2 live `Q4_K_M` & `Q6_K` GGUF runs both
+completed as `rejected_quant_survival`; WP14 OpenCode `llama-server` Q6_K root cause isolated):
+`3` end-to-end WP07 `outcome: confirmed` passes (`0.8B` GSM8K R9/R10 & `2B` DeepMath R3),
+`2` live WP09 compact BF16 exact patches (`257.7 KiB` & `513.7 KiB`), WP13 `Qwen3.5-2B` `Q4_K_M`
+& `Q6_K` Gate G2 (`rejected_quant_survival`), WP14 `0K`/`~186K` `repeat_penalty=1.2 -> 1.0`
+config-fix verification, and WP15 `Ministral-3-3B-Reasoning-2512` end-to-end strict-BF16
+localization + dev sweep are locally reproduced.**
 WP00, WP01 (exact published-artifact replay), WP02a 16×2 MIT GSM8K strict-BF16 pilot (`+40.6 pp`),
-WP05 live 32K probing/localization (dense + Sparse MoE + CPU-offloaded 9B), WP06 post-cast
+WP05 live 32K probing/localization (dense + Sparse MoE + CPU-offloaded 9B + Mistral3 VLM), WP06 post-cast
 Frobenius norm-matched causal controls (`7/7` consecutive live passes up to `+40.6/+37.5 pp`),
 WP07 held-out confirmation + clean preservation, and WP08/WP09 confirmation-bound validated
 checkpoint + compact exact-patch export/apply are complete and live-verified. Machine-readable
 provenance is recorded across all live GPU receipts in `docs/wp02a-*.json`,
 `docs/wp07-*.json`, `docs/wp10-*.json`, `docs/wp11-*.json`, `docs/wp12-*.json`,
-`docs/wp13-*.json`, and `docs/wp14-*.json` (see [AGENTS.md](../AGENTS.md#current-state-2026-12-23)
+`docs/wp13-*.json`, `docs/wp14-*.json`, and `docs/wp15-*.json` (see [AGENTS.md](../AGENTS.md#current-state-2026-12-27)
 and [section 4][live-queue]).
 
 Start with the [live queue][live-queue], [2026-12-04 deep review][deep-review],
@@ -72,7 +81,7 @@ the historical receipt needed for a concrete current question.
 - [x] Validate the automatic method on `Qwen/Qwen3.5-0.8B` MIT GSM8K before enabling validated export (WP06 passed 7/7 live runs; WP07 Round 9 achieved `outcome: confirmed`, `+25.00 pp`, `p=0.000244`, `0.9957×` clean PPL, `+6.25 pp` clean acc).
 - [x] Implement WP08/WP09 strict confirmation-bound atomic validated checkpoint & compact exact-patch export (`export.py`, `manifest.export_validated_checkpoint`, `export-validated`, `apply-validated-patch`, `run_native_gpu.sh` auto-export hook, `tests/test_wp08_export.py`).
 
-Checkboxes above describe actual document/delivery work. WP00's local/hosted/image gates, WP01's exact-artifact gate, WP02a's bounded pilot gate, WP06's live causal-control specificity gate (7/7), WP07's held-out confirmation + clean-preservation gate (`0.8B` GSM8K R9/R10 & `2B` DeepMath R3 `outcome: confirmed`), and WP08/WP09's live confirmation-bound exact-patch export/apply gates (`257.7 KiB` & `513.7 KiB`) have passed. Legacy CLI `run` remains disabled; multi-size scaling and coding/long-context generalization continue in WP10–WP12.
+Checkboxes above describe actual document/delivery work. WP00's local/hosted/image gates, WP01's exact-artifact gate, WP02a's bounded pilot gate, WP06's live causal-control specificity gate (7/7), WP07's held-out confirmation + clean-preservation gate (`0.8B` GSM8K R9/R10 & `2B` DeepMath R3 `outcome: confirmed`), and WP08/WP09's live confirmation-bound exact-patch export/apply gates (`257.7 KiB` & `513.7 KiB`) have passed. Legacy CLI `run` remains disabled; multi-size scaling and coding/long-context generalization continue in WP10–WP12, quantized GGUF survival in WP13, agentic runtime isolation in WP14, and Mistral cross-architecture generalization in WP15.
 
 For ordinary code/bug-fix work, state the intended behavior, owning code/tests,
 and focused check in the existing task entry or session. Make the smallest
@@ -104,9 +113,9 @@ Store local experiment products under the already ignored `.runs/<experiment_id>
 | WP02c | Deferred on external rights: IFEval static checker inventory complete, blocked on NLTK `punkt_tab` / `langdetect` rights and checker kwargs | WP02a runtime/runner; NLP resource rights clearance | Rights-cleared official IFEval execution and cross-domain generalization report |
 | WP03 | In progress: declared-pattern health, exact periodic-block admission and negative controls offline-tested; live L4 runs confirmed exact n-gram detection misses ~half of 32K cap-hits | WP02a's record/profile contracts | Shared independent health observations, scaled envelopes, and safe no-loop diagnosis |
 | WP04 | In progress: frozen numerical lifecycle offline-tested; live BF16 trial materialization + pruning verified across Rounds 1–9 (immutable base untouched) | WP00, WP01's artifact contract | Validated proposal/materialization and exception-safe patch lifecycle |
-| WP05 | **Complete on `Qwen3.5-0.8B` (`locally_reproduced` Rounds 1–9):** 32K probing (`logits_to_keep=1`), `pooled + all_pos_sum + loop_excess`, `DIAG_COUNT=32`, `TOP_K_COLUMNS=64` reliably localizes loop-driving writers | WP02a, WP03 | Extend to MoE / larger models in WP10/WP11 |
-| WP06 | **Passed live specificity gate 7/7 consecutive runs (Rounds 1, 4, 4b, 5, 6, 7, 8):** `overall_verdict=targeted_outperforms_controls` across post-cast Frobenius norm-matched controls (`rel_err <= 1e-5`, up to `+40.6 pp` over random-direction and `+37.5 pp` over random-column) | WP02a, WP05; WP04 before persistent edits | Re-verify on new model families in WP10 |
-| WP07 | **Complete on 2 models & 2 benchmarks (`locally_reproduced`):** `Qwen3.5-0.8B` GSM8K R9 (`+25.00 pp`, `p=0.000244`) & R10 (`+18.75 pp`, `p=0.0051`) + `Qwen3.5-2B` DeepMath-103K R3 (`+18.75 pp`, `p=0.0100`, clean acc `+6.25 pp`, PPL `0.9818×`) all passed strict-BF16 held-out confirmation + clean preservation | WP02a, WP03, WP04, WP06 | Unlocks WP08/WP09 live exports and WP10–WP12 scaling |
+| WP05 | **Complete on `Qwen3.5-0.8B` (`locally_reproduced` Rounds 1–9):** 32K probing (`logits_to_keep=1`), `pooled + all_pos_sum + loop_excess`, `DIAG_COUNT=32`, `TOP_K_COLUMNS=64` reliably localizes loop-driving writers | WP02a, WP03 | Extend to MoE / larger / Mistral models in WP10/WP11/WP15 |
+| WP06 | **Passed live specificity gate 7/7 consecutive runs (Rounds 1, 4, 4b, 5, 6, 7, 8):** `overall_verdict=targeted_outperforms_controls` across post-cast Frobenius norm-matched controls (`rel_err <= 1e-5`, up to `+40.6 pp` over random-direction and `+37.5 pp` over random-column) | WP02a, WP05; WP04 before persistent edits | Re-verify on new model families in WP10/WP15 |
+| WP07 | **Complete on 2 models & 2 benchmarks (`locally_reproduced`):** `Qwen3.5-0.8B` GSM8K R9 (`+25.00 pp`, `p=0.000244`) & R10 (`+18.75 pp`, `p=0.0051`) + `Qwen3.5-2B` DeepMath-103K R3 (`+18.75 pp`, `p=0.0100`, clean acc `+6.25 pp`, PPL `0.9818×`) all passed strict-BF16 held-out confirmation + clean preservation | WP02a, WP03, WP04, WP06 | Unlocks WP08/WP09 live exports and WP10–WP15 scaling |
 | WP08 | **Live-verified (`export.py`, `manifest.export_validated_checkpoint`, `export-validated`):** strict confirmation-report provenance & policy re-verification, multi-shard atomic export, untouched/MTP bit-identity, fresh-load SHA-256 verification | WP04, WP07 (met!) | Verified on live `0.8B` & `2B` confirmed runs |
 | WP09 | **Live-verified (`export.py`, `apply-validated-patch`, `cloud.py`, `run_native_gpu.sh`):** 2 live compact BF16 exact patches auto-exported & Drive-synced (`0.8B`: `257.7 KiB` `0.016%`; `2B`: `513.7 KiB` `0.013%`) with bit-exact zero-PyTorch reconstruction | WP08 (met!) | Auto-exports on every future confirmed run |
 | WP10 | **Live-verified (`EARLY_STOP_LOOP`, `auto_fp8` screening + strict-BF16 confirmation, `moe.py`, `device_map=auto`):** verified on `0.8B` R10 (`35.5 min`), `2B`, `Qwen3.8-27B`, and `Qwen3.6-35B-A3B` Sparse MoE (`shared_expert.down_proj` localization) | WP07, WP08/WP09 (met!) | Continue multi-size scaling ladder (`4B`, `9B`, MoE) |
@@ -114,6 +123,7 @@ Store local experiment products under the already ignored `.runs/<experiment_id>
 | WP12 | **Active (custom HF models & `Apache-2.0 BigCodeBench v0.1.4`):** `DavidAU/Qwen3.5-9B` verified on short (`0/64` loops), `133K` (`0/32` loops), and `203K` greedy (`0/32` loops, OOM-free on A100-40GB) BigCodeBench (all `abstained_at_localization`) and Polaris `0/8` (identical 9B circuit survived merge; `confirmation_no_patch` at `α=2.0`); chunked-prefill probing (`231efed`) remains `implemented_unvalidated` until a long-context looper triggers localization | WP10, WP11 | Live validation on a long-context looping benchmark or quantized GGUF runtime |
 | WP13 | **Two live Gate G2 runs (`rejected_quant_survival`) + live sampler-parity & `cvec` PPL diagnostics completed (`locally_reproduced` 2026-12-22/23); `cvec` generation steering remains `implemented_unvalidated`:** Slices 1–4 pipeline live-verified on Colab L4 (`llama-server b1-f8437be`, `b7fa7bf` per-position clean PPL) for confirmed `Qwen3.5-2B` DeepMath R3 (`targeted_a2p25`, `blk.19`/`blk.23` `Q8_0` pinned, `318/320` untouched) on **`Q4_K_M`** (`+7.81 pp`, `41.7%` retention, `0.9880×` PPL, `p=0.1389`) and disjoint **`Q6_K`** (`+4.69 pp`, `25.0%` retention, `0.9823×` PPL, `p=0.3180`, `0/256` usable wrong pooled -> both fail-closed **`rejected_quant_survival`**). Follow-up diagnostics (`307f793` sampler parity: `min_p=0.0`, `repeat_last_n=32768`; `4956299` `--control-vector-scaled FNAME:SCALE`) lifted matched `N=8` `Q6_K` base accuracy `25.0% -> 37.5%` and lowered caps `75.0% -> 62.5%` (`75.1–76.6 tok/s`), where `Q8_0` pinning cut backtracks `-62.8%` (`7,614 -> 2,829`, `0` regressions, `0` usable wrong) at `+0.0 pp` (`6/16 -> 6/16`), and calibrated gate-legal `cvec` clean PPL (`0.25 -> 1.0106×`, `0.50 -> 1.0219×` PASS; `1.00 -> 1.0540×`, `2.00 -> 1.1434×` FAIL) | WP08/WP09 | Decide next WP13 step: `cvec` `scale=0.50` generation check, `Q8_0`/`F16` GGUF check, or full `N=32` `Q6_K` re-run under `307f793` |
 | WP14 | **Pilot root cause isolated (`locally_reproduced` live L4 `llama-server` Q6_K, 2026-12-20–21):** OpenCode-faithful harness reproduced all 3 loop modes + XML leaks at `~186K` (`2/12` pass, `5/12` loops) and `0K` (`3/12` pass, `6/12` loops). Controlled `0K` (`n=4`) and **`~186K` (`n=5` looping tasks)** runs proved **`repeat_penalty=1.2`** caused the degenerate meltdowns: setting **`repeat_penalty=1.0` (MTP ON)** lifted pass **`0/4 -> 2/4` (`0K`)** and **`0/5 -> 3/5` (`~186K`)**, cut `8,192`-cap turns **`13 -> 0`**, XML leaks **`5/9 -> 0/9`**, malformed calls **`4/9 -> 0/9`**, and gen tokens `3.8×–5.0×`, while disabling MTP with `rp=1.2` still looped `3/4`. Principled **no-weight-edit** config resolution for the observed meltdown | WP13 (`llama-server` admission / GGUF / `cvec`) | Optional full 12-task `200K` check at `repeat_penalty=1.0` or real-world OpenCode verification; otherwise return to WP13 Gate G2 / WP11 |
+| WP15 | **First live Mistral3 run complete (`locally_reproduced`, 2026-12-27; offline Mixtral/NemoChonk support `implemented_unvalidated`):** Offline Mistral/Ministral-3/Mixtral/NemoChonk support (`3ba5d7b`/`bccfb10`/`a3c2287`) live-verified end-to-end on **`mistralai/Ministral-3-3B-Reasoning-2512`** (26L `mistral3` VLM, strict BF16, Colab L4, `36.97 min`, `19.37 GiB` VRAM, MIT DeepMath `5.0..7.5`, [wp15-ministral3-3b-deepmath-evidence-20261227.json](wp15-ministral3-3b-deepmath-evidence-20261227.json)). Localized `#1 L25.mlp.down_proj + #2 L25.self_attn.o_proj` (layer sep `0.29 -> 11.29`), but base had `0/64` diag & `0/32` dev cap hits (`62.5%` / `68.75%`); `targeted_a1p5` hit `+9.38 pp` (`+5/-2`, clean PPL `0.9655×`) narrowly missing the `5%` dev reg cap (`6.25%`) while `α=2.5/3.5` over-perturbed (`-12.5/-15.6 pp`) -> **`development_no_patch`** (confirmation unspent) | WP07, WP10, WP13 | Harder looping benchmark (`Polaris 0/8` or `DeepMath 7.5..9.5`) with gentle `α<=1.5`, Mistral `SYSTEM_PROMPT.txt` `[THINK]` mode check, or `Ministral-3-8B` / `NemoChonk-Nano` GGUF |
 
 Record definitions from WP02a can be established before full benchmarks finish, allowing WP03/WP04 groundwork without claiming empirical success. Decoupling WP02a (MIT GSM8K via NGC vLLM + locked CPU grading) from WP02b (MATH-500) and WP02c (IFEval) prevents unrelated third-party licensing questions from stalling real-model behavioral evidence. The practical sequence is WP00 -> WP01 -> WP02a (scale caps + NGC runner/admission + MIT GSM8K pilot/reproduction) -> WP05/WP06/WP07 (unification, norm-matched controls, causal discovery, confirmation on MIT train splits + clean corpus) -> WP08, with WP02b/c proceeding independently if rights are cleared.
 
@@ -346,18 +356,20 @@ Owner: [agent_tasks.py](../src/llm_loop_fix/agent_tasks.py), [agent_harness.py](
 
 ## 4. Immediate Implementation Queue
 
-### WP15 Prospective Contract — First Live Mistral Target (`mistralai/Ministral-3-3B-Reasoning-2512`, Colab L4, 2026-12-26)
+### WP15 First Live Mistral Target (`mistralai/Ministral-3-3B-Reasoning-2512`, Colab L4, 2026-12-26–27)
 
 - **Active outcome:** Test cross-architecture generalization of training-free weight-space loop repair on a non-Qwen reasoning model (`mistralai/Ministral-3-3B-Reasoning-2512`, `model_type: "mistral3"`, 26-layer `ministral3` dense 3.4B LM + 0.4B Pixtral vision, `[THINK]...[/THINK]`).
 - **Pinned inputs & rights:**
-  - Model: `mistralai/Ministral-3-3B-Reasoning-2512` (**Apache-2.0**, native BF16 HF shards `model-00001/00002-of-00002.safetensors`, `7.7 GiB`; `staging.py` skips duplicate native `consolidated.safetensors`; 40-char commit SHA recorded in `model_stage_receipt.json` on first stage).
-  - Benchmark: `zwhe99/DeepMath-103K` (**MIT**, `difficulty=5.0..7.5`, `DEEPMATH_SHARD_COUNT=1`, disjoint `DIAG_COUNT=32`, `DEV_COUNT=16`, `CONF_COUNT=32`, `SAMPLES_PER_ITEM=2`) — fallback to `openai/gsm8k` (**MIT**) only if DeepMath `5.0..7.5` has zero solvable headroom (`<10%` base accuracy).
-  - Clean preservation corpus: built-in 32-item MIT corpus (`CLEAN_PROFILE=v1_thinking` first since `Ministral-3-3B-Reasoning-2512` is a pure-reasoning checkpoint; strict-BF16 clean PPL + accuracy + usability gates unchanged).
-- **Hardware, resource, token & attempt caps:**
-  - GPU: Google Colab `NVIDIA L4` (24 GB VRAM, native BF16, `COMPUTE_MODE=strict-bf16`, `VLLM_QUANTIZATION=""`, `VLLM_KV_CACHE_DTYPE="auto"`, `GPU_MEM_UTIL=0.88`, `ENFORCE_EAGER=False`, `CHUNK_SIZE=32`, `EARLY_STOP_LOOP=True` on diag/dev only).
-  - Disk/RAM: `<= 25 GiB` ephemeral SSD (`7.7 GiB` base + `<= 1` active trial checkpoint via `CLEANUP_POLICY=prune_controls_immediately`); `<= 22 GiB` VRAM; `max_model_len=34816`, `max_new_tokens=32768`.
-  - Wall-time & attempt cap: `<= 2.5 h` wall time, `<= 1` discovery sweep (`ALPHAS="1.5,2.5,3.5"`, `TOP_K_MATRICES=2`, `TOP_K_COLUMNS=64`, `TARGET_FAMILY="all"`, `CONTROLS_SCOPE="selected_only"`). Stop on OOM, invalid identity, or `abstained_at_localization` / `development_no_patch` / `confirmation_no_patch` (all valid no-edit outcomes).
-- **Outputs, retention & cleanup:** Compact receipts/JSONLs/HTML dashboard mirrored to Google Drive (`llm-loop-fix/ministral3_3b_deepmath_r1`); raw `.safetensors` stay on ephemeral `/content` SSD and unvalidated trial shards are pruned automatically; if WP07 reaches `outcome: confirmed`, auto-export compact WP09 `validated_patch/patch_slices.safetensors` (`EXPORT_VALIDATED_PATCH=True`), which unlocks an optional separately-budgeted WP13 `unsloth/Ministral-3-3B-Reasoning-2512-GGUF` Gate G2 follow-up.
+  - Model: `mistralai/Ministral-3-3B-Reasoning-2512@e050096d628a3d9f2bd6ee4123ffe09c252edfab` (**Apache-2.0**, native BF16 HF shards `model-00001/00002-of-00002.safetensors`, `7.70 GB` / `458` tensors; `staging.py` skipped duplicate native `consolidated.safetensors`).
+  - Benchmark: `zwhe99/DeepMath-103K` (**MIT**, `difficulty=5.0..7.5`, `DEEPMATH_SHARD_COUNT=1`, disjoint `DIAG_COUNT=32`, `DEV_COUNT=16`, `CONF_COUNT=32`, `SAMPLES_PER_ITEM=2`).
+  - Clean preservation corpus: built-in 32-item MIT corpus (`CLEAN_PROFILE=v1_thinking`).
+- **Hardware, resource, token & attempt caps (all respected):**
+  - Colab `NVIDIA L4` (`sm_89`, strict BF16 `vllm@0.36.0`, `transformers@5.24.1`, `torch@2.14.0`, `EARLY_STOP_LOOP=True` on diag/dev only); caps `<= 2.5 h`, `<= 22 GiB` VRAM, `<= 1` sweep (`ALPHAS="1.5,2.5,3.5"`, `TOP_K_MATRICES=2`, `TOP_K_COLUMNS=64`, `TARGET_FAMILY="all"`, `CONTROLS_SCOPE="selected_only"`).
+- **Measured R1 Result (`locally_reproduced` 2026-12-27, [wp15-ministral3-3b-deepmath-evidence-20261227.json](wp15-ministral3-3b-deepmath-evidence-20261227.json), `summary_sha256=155db6b2...`, `36.97 min` GPU wall time, `19.37 GiB` peak VRAM, `9` trial arms / `64.53 GiB` pruned):**
+  - **Pipeline verified end-to-end (`3ba5d7b`/`bccfb10`/`a3c2287`):** HF-only staging, image-only vLLM multimodal disablement, 32K probing, and `model.language_model.* -> language_model.model.*` shard patching all ran cleanly.
+  - **Localization:** reproduced monotonically rising late-layer separation (`0.29` L0 -> `11.29` L25) and the same split final-layer circuit as `Qwen3.5-4B`/`9B` and `Qwen3-1.7B` (`#1 L25.mlp.down_proj` `{3102, 4597, 1563, 2522}` + `#2 L25.self_attn.o_proj` `{516, 3926, 3266, 3841}`).
+  - **Diag / Dev sweep (`development_no_patch`, confirmation split untouched):** base had `0/64` diag (`62.5%` acc, `6/64` mild loops) and `0/32` dev (`68.75%` acc, `0%` loops) cap hits; `targeted_a1p5` (`α=1.5`, `‖ΔW‖_F=0.5479`) reached **`78.12%` (`+9.38 pp`, `+5/-2`, clean PPL `0.9655×`)** narrowly missing the `5.0%` dev regression cap by 1 sample (`6.25%`), while `α=2.5/3.5` over-perturbed (`56.25%`/`53.12%`, `-12.50/-15.62 pp`).
+  - **Next executable options (not yet budgeted):** harder looping benchmark (`Polaris 0/8` or `DeepMath 7.5..9.5`) at gentle `α<=1.5`, Mistral `SYSTEM_PROMPT.txt` `[THINK]` mode check, or `Ministral-3-8B` / `NemoChonk-Nano` GGUF.
 
 ### Deep review and WP02a / P1-2 / P1-3 engineering increments (2026-12-04)
 
